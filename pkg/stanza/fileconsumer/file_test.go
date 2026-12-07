@@ -1022,6 +1022,36 @@ func TestEncodings(t *testing.T) {
 			[][]byte{{240, 159, 152, 128}, {102, 111, 111}},
 		},
 		{
+			"UTF8BOM",
+			[]byte("\ufefffoo\nbar\n"),
+			"utf8",
+			[][]byte{[]byte("foo"), []byte("bar")},
+		},
+		{
+			"UTF8BOMNotAtFileStart",
+			[]byte("foo\n\ufeffbar\n"),
+			"utf8",
+			[][]byte{[]byte("foo"), []byte("\ufeffbar")},
+		},
+		{
+			"UTF8RawBOM",
+			[]byte("\ufefffoo\n"),
+			"utf8-raw",
+			[][]byte{[]byte("\ufefffoo")},
+		},
+		{
+			"UTF16LEBOM",
+			[]byte{0xff, 0xfe, 'f', 0, 'o', 0, 'o', 0, '\n', 0, 'b', 0, 'a', 0, 'r', 0, '\n', 0},
+			"utf-16le",
+			[][]byte{[]byte("foo"), []byte("bar")},
+		},
+		{
+			"UTF16BOM",
+			[]byte{0xff, 0xfe, 'f', 0, 'o', 0, 'o', 0, '\n', 0},
+			"utf-16",
+			[][]byte{[]byte("foo")},
+		},
+		{
 			"ChineseCharacterBig5",
 			[]byte{167, 233, 10}, // 折\n
 			"big5",
@@ -1198,6 +1228,29 @@ func TestReadExistingLogsWithHeader(t *testing.T) {
 	// Create a file, then start
 	temp := filetest.OpenTemp(t, tempDir)
 	filetest.WriteString(t, temp, "#headerField: headerValue\ntestlog\n")
+
+	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
+	defer func() {
+		require.NoError(t, operator.Stop())
+	}()
+
+	sink.ExpectCall(t, []byte("testlog"), map[string]any{
+		"header_key":      "headerField",
+		"header_value":    "headerValue",
+		attrs.LogFileName: filepath.Base(temp.Name()),
+	})
+}
+
+func TestReadExistingLogsWithHeaderAndBOM(t *testing.T) {
+	tempDir := t.TempDir()
+	cfg := NewConfig().includeDir(tempDir)
+	cfg.StartAt = "beginning"
+	cfg = cfg.withHeader("^#", "(?P<header_key>[A-z]+): (?P<header_value>[A-z]+)")
+
+	operator, sink := testManager(t, cfg)
+
+	temp := filetest.OpenTemp(t, tempDir)
+	filetest.WriteString(t, temp, "\ufeff#headerField: headerValue\ntestlog\n")
 
 	require.NoError(t, operator.Start(testutil.NewUnscopedMockPersister()))
 	defer func() {

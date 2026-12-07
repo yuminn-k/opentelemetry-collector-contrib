@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,9 @@ import (
 )
 
 const gzipExtension = ".gz"
+
+// utf8BOM is a byte order mark after decoding. At the start of a file it marks the encoding and is not part of the first line.
+var utf8BOM = []byte("\ufeff")
 
 type Metadata struct {
 	Fingerprint      *fingerprint.Fingerprint
@@ -194,6 +198,7 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 		default:
 		}
 
+		tokenStart := s.Pos()
 		ok := s.Scan()
 		if !ok {
 			if err := s.Error(); err != nil {
@@ -213,6 +218,9 @@ func (r *Reader) readHeader(ctx context.Context) (doneReadingFile bool) {
 			r.set.Logger.Error("failed to decode header token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
+		}
+		if tokenStart == 0 && !r.isNopEncoding() {
+			token = strings.TrimPrefix(token, string(utf8BOM))
 		}
 
 		err = r.headerReader.Process(ctx, token, r.FileAttributes)
@@ -262,7 +270,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 	tokenBodies := make([][]byte, r.maxBatchSize)
 	tokenOffsets := make([]int64, r.maxBatchSize+1)
 
-	isNopEncoding := r.encoding == encoding.Nop || r.encoding == textutils.UTF8Raw
+	isNopEncoding := r.isNopEncoding()
 	isUTF8Encoding := r.encoding == unicode.UTF8 || r.encoding == nil
 
 	numTokensBatched := 0
@@ -275,6 +283,7 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 		default:
 		}
 
+		tokenStart := s.Pos()
 		ok := s.Scan()
 		if !ok {
 			scanErr := s.Error()
@@ -313,6 +322,9 @@ func (r *Reader) readContents(ctx context.Context) (completed bool) {
 			r.set.Logger.Error("failed to decode token", zap.Error(err))
 			r.Offset = s.Pos() // move past the bad token or we may be stuck
 			continue
+		}
+		if tokenStart == 0 && !isNopEncoding {
+			tokenBodies[numTokensBatched] = bytes.TrimPrefix(tokenBodies[numTokensBatched], utf8BOM)
 		}
 		numTokensBatched++
 
@@ -429,6 +441,10 @@ func (r *Reader) getBufPtrFromPool() *[]byte {
 		return &buf
 	}
 	return bufP.(*[]byte)
+}
+
+func (r *Reader) isNopEncoding() bool {
+	return r.encoding == encoding.Nop || r.encoding == textutils.UTF8Raw
 }
 
 func (r *Reader) getDecoder() *encoding.Decoder {
