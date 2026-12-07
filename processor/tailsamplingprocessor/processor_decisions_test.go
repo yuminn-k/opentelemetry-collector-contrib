@@ -1343,6 +1343,62 @@ func TestSpanIngestEvaluatesOnlyIncomingBatch(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
+func TestSpanIngestAnnotatesPendingBatches(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	controller := newTestTSPController()
+	eval := &batchSizeTrackingEvaluator{
+		decisions: []samplingpolicy.Decision{samplingpolicy.NotSampled, samplingpolicy.Sampled},
+	}
+
+	policies := []*policy{
+		{name: "tracking-policy", evaluator: eval, attribute: metric.WithAttributes(attribute.String("policy", "tracking-policy"))},
+	}
+
+	cfg := Config{
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		SamplingStrategy: samplingStrategySpanIngest,
+		Options: []Option{
+			withTestController(controller),
+			withPolicies(policies),
+			withRecordPolicy(),
+			withUseTracestate(),
+		},
+	}
+
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	defer func(p processor.Traces) {
+		require.NoError(t, p.Shutdown(t.Context()))
+	}(p)
+
+	traceID := uInt64ToTraceID(56)
+	rootSpanID := uInt64ToSpanID(1)
+
+	// The first batch stays pending, the second one samples the trace.
+	require.NoError(t, p.ConsumeTraces(t.Context(), singleSpanTrace(traceID, uInt64ToSpanID(2), rootSpanID)))
+	require.NoError(t, p.ConsumeTraces(t.Context(), singleSpanTrace(traceID, rootSpanID, pcommon.SpanID{})))
+
+	require.Eventually(t, func() bool {
+		return nextConsumer.SpanCount() == 2
+	}, time.Second, 10*time.Millisecond)
+
+	for _, td := range nextConsumer.AllTraces() {
+		for _, rs := range td.ResourceSpans().All() {
+			for _, ss := range rs.ScopeSpans().All() {
+				for _, span := range ss.Spans().All() {
+					policy, ok := ss.Scope().Attributes().Get("tailsampling.policy")
+					if assert.True(t, ok, "span %s is missing tailsampling.policy", span.SpanID()) {
+						assert.Equal(t, "tracking-policy", policy.AsString())
+					}
+					assert.Equal(t, "ot=th:0", span.TraceState().AsRaw(), "span %s", span.SpanID())
+				}
+			}
+		}
+	}
+}
+
 func TestSpanIngestRootFirstThenChild(t *testing.T) {
 	nextConsumer := new(consumertest.TracesSink)
 	controller := newTestTSPController()

@@ -1032,12 +1032,6 @@ func (tsp *tailSamplingSpanProcessor) makeDecisionOnSpanIngest(id pcommon.TraceI
 		// Since drop policies are always sorted to the top we know dropPolicyPending is accurate.
 		if decision == samplingpolicy.Sampled && !dropPolicyPending {
 			metrics.decisionSampled++
-			if tsp.recordPolicy {
-				sampling.SetAttrOnScopeSpans(trace.ReceivedBatches, "tailsampling.policy", p.name)
-			}
-			if tsp.useTracestate {
-				sampling.WriteEffectiveThreshold(ctx, trace.ReceivedBatches, th, tsp.telemetry.ProcessorTailSamplingCountSpansWithUnparseableTracestate)
-			}
 			return samplingpolicy.Sampled, p.name, th
 		}
 	}
@@ -1278,6 +1272,14 @@ func (tsp *tailSamplingSpanProcessor) processTrace(id pcommon.TraceID, rss ptrac
 				actualData.FinalDecision = decision
 				actualData.PolicyName = policyName
 				if decision == samplingpolicy.Sampled {
+					// Pending batches from earlier ingests are released too, so
+					// annotate the merged trace rather than only the current batch.
+					if tsp.recordPolicy {
+						sampling.SetAttrOnScopeSpans(merged, "tailsampling.policy", policyName)
+					}
+					if tsp.useTracestate {
+						sampling.WriteEffectiveThreshold(tsp.ctx, merged, threshold, tsp.telemetry.ProcessorTailSamplingCountSpansWithUnparseableTracestate)
+					}
 					actualData.FinalThreshold = threshold
 					tsp.releaseSampledTrace(tsp.ctx, id, actualData)
 				} else {
