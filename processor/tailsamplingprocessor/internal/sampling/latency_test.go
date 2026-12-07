@@ -134,6 +134,20 @@ func TestEvaluate_Bounded_Latency(t *testing.T) {
 			samplingpolicy.Sampled,
 		},
 		{
+			"trace duration is above upper bound even though an earlier span is within bounds",
+			[]spanWithTimeAndDuration{
+				{
+					StartTime: now,
+					Duration:  6000 * time.Millisecond,
+				},
+				{
+					StartTime: now,
+					Duration:  20000 * time.Millisecond,
+				},
+			},
+			samplingpolicy.NotSampled,
+		},
+		{
 			"total trace duration is longer than threshold but every single span is shorter",
 			[]spanWithTimeAndDuration{
 				{
