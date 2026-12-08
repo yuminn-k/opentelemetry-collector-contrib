@@ -504,6 +504,16 @@ func TestParseSemconv(t *testing.T) {
 			},
 		},
 		{
+			"dot in directory",
+			"http://www.example.com/v1.2/users",
+			map[string]any{
+				"url.original": "http://www.example.com/v1.2/users",
+				"url.scheme":   "http",
+				"url.domain":   "www.example.com",
+				"url.path":     "/v1.2/users",
+			},
+		},
+		{
 			"simple example",
 			"http://www.example.com",
 			map[string]any{
