@@ -247,8 +247,19 @@ func (t *TimeParser) parseEpochTime(value any) (time.Time, error) {
 		if len(secSubsec) != 2 {
 			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
 		}
+		frac := secSubsec[1]
+		if frac == "" || strings.TrimLeft(frac, "0123456789") != "" {
+			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
+		}
+		// The fraction is a decimal, so scale it to the layout's precision: ".5" is 500ms for s.ms.
+		digits := subsecDigits[t.Layout]
+		if len(frac) > digits {
+			frac = frac[:digits]
+		} else {
+			frac += strings.Repeat("0", digits-len(frac))
+		}
 		sec, secErr := strconv.ParseInt(secSubsec[0], 10, 64)
-		subsec, subsecErr := strconv.ParseInt(secSubsec[1], 10, 64)
+		subsec, subsecErr := strconv.ParseInt(frac, 10, 64)
 		if secErr != nil || subsecErr != nil {
 			return time.Time{}, fmt.Errorf("invalid value '%v' for layout '%s'", stamp, t.Layout)
 		}
@@ -300,3 +311,5 @@ var toTime = map[string]toTimeFunc{
 	"ns": func(ns int64) time.Time { return time.Unix(0, ns) },
 }
 var subsecToNs = map[string]int64{"s.ms": 1e6, "s.us": 1e3, "s.ns": 1}
+
+var subsecDigits = map[string]int{"s.ms": 3, "s.us": 6, "s.ns": 9}

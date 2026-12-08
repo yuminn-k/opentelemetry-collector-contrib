@@ -432,6 +432,24 @@ func TestTimeEpochs(t *testing.T) {
 			expected: time.Unix(1136214245, 123456789),
 			maxLoss:  time.Nanosecond * 100,
 		},
+		{
+			name:     "s.ms-short-fraction-string",
+			sample:   "1136214245.5",
+			layout:   "s.ms",
+			expected: time.Unix(1136214245, 500000000),
+		},
+		{
+			name:     "s.us-short-fraction-string",
+			sample:   "1136214245.12",
+			layout:   "s.us",
+			expected: time.Unix(1136214245, 120000000),
+		},
+		{
+			name:     "s.ms-long-fraction-string",
+			sample:   "1136214245.1234",
+			layout:   "s.ms",
+			expected: time.Unix(1136214245, 123000000),
+		},
 	}
 
 	rootField := entry.NewBodyField()
