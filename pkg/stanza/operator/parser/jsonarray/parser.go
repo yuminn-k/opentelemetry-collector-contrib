@@ -49,7 +49,7 @@ func generateParseToArrayFunc(pool *fastjson.ParserPool) parseFunc {
 		for i := range jArray {
 			switch jArray[i].Type() {
 			case fastjson.TypeNumber:
-				parsedValues[i] = jArray[i].GetInt64()
+				parsedValues[i] = numberValue(jArray[i])
 			case fastjson.TypeString:
 				parsedValues[i] = string(jArray[i].GetStringBytes())
 			case fastjson.TypeTrue:
@@ -92,7 +92,7 @@ func generateParseToMapFunc(pool *fastjson.ParserPool, header []string) parseFun
 		for i := range jArray {
 			switch jArray[i].Type() {
 			case fastjson.TypeNumber:
-				parsedValues[header[i]] = jArray[i].GetInt64()
+				parsedValues[header[i]] = numberValue(jArray[i])
 			case fastjson.TypeString:
 				parsedValues[header[i]] = string(jArray[i].GetStringBytes())
 			case fastjson.TypeTrue:
@@ -126,4 +126,12 @@ func valueAsString(value any) (string, error) {
 	}
 
 	return s, nil
+}
+
+// numberValue keeps integers as int64 and returns every other JSON number as float64.
+func numberValue(v *fastjson.Value) any {
+	if i, err := v.Int64(); err == nil {
+		return i
+	}
+	return v.GetFloat64()
 }

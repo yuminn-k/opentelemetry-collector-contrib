@@ -240,6 +240,47 @@ func TestParserJarray(t *testing.T) {
 			false,
 			false,
 		},
+		{
+			"non-integer-numbers",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: "[1.5, -0.25, 1e3, 9223372036854775808, 42]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: []any{1.5, -0.25, float64(1000), float64(9223372036854775808), int64(42)},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"non-integer-numbers-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewAttributeField()}
+				p.Header = "ratio,count"
+			},
+			[]entry.Entry{
+				{
+					Body: "[0.75, 3]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: "[0.75, 3]",
+					Attributes: map[string]any{
+						"ratio": 0.75,
+						"count": int64(3),
+					},
+				},
+			},
+			false,
+			false,
+		},
 	}
 
 	for _, tc := range cases {
