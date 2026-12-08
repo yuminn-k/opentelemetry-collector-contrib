@@ -1306,6 +1306,9 @@ func (tsp *tailSamplingSpanProcessor) processTrace(id pcommon.TraceID, rss ptrac
 	case samplingpolicy.Sampled:
 		traceTd := ptrace.NewTraces()
 		appendToTraces(traceTd, rss)
+		if tsp.recordPolicy && actualData.PolicyName != "" {
+			sampling.SetAttrOnScopeSpans(traceTd, "tailsampling.policy", actualData.PolicyName)
+		}
 		if tsp.useTracestate {
 			sampling.WriteEffectiveThreshold(tsp.ctx, traceTd, actualData.FinalThreshold, tsp.telemetry.ProcessorTailSamplingCountSpansWithUnparseableTracestate)
 		}

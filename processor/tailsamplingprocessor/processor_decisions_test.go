@@ -854,6 +854,68 @@ func TestLateArrivingSpanBeforeEvictionUsesEffectiveThreshold(t *testing.T) {
 	require.Contains(t, lateTracestate, "th:8", "late-arriving span should carry the same threshold as the original decision")
 }
 
+// TestLateArrivingSpanBeforeEvictionRecordsPolicy verifies that a span
+// arriving after the decision, while the trace is still in memory, gets the
+// tailsampling.policy attribute of the policy that sampled the trace.
+func TestLateArrivingSpanBeforeEvictionRecordsPolicy(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	controller := newTestTSPController()
+
+	mpe := &mockPolicyEvaluator{}
+	policies := []*policy{
+		{name: "mock-policy-1", evaluator: mpe, attribute: metric.WithAttributes(attribute.String("policy", "mock-policy-1"))},
+	}
+
+	cfg := Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		DecisionWait:     defaultTestDecisionWait * 10,
+		NumTraces:        defaultNumTraces,
+		// No decision cache configured, so the trace stays in memory after
+		// its decision and the late span takes processTrace's late path.
+		Options: []Option{
+			withTestController(controller),
+			withPolicies(policies),
+			withRecordPolicy(),
+		},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	defer func(p processor.Traces) {
+		require.NoError(t, p.Shutdown(t.Context()))
+	}(p)
+
+	traceID := uInt64ToTraceID(1)
+	mpe.SetDecision(samplingpolicy.Sampled)
+
+	spanIndexToTraces := func(spanIndex uint64) ptrace.Traces {
+		traces := ptrace.NewTraces()
+		span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(traceID)
+		span.SetSpanID(uInt64ToSpanID(spanIndex))
+		return traces
+	}
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), spanIndexToTraces(1)))
+	controller.waitForTick()
+	controller.waitForTick()
+	require.Equal(t, 1, mpe.EvaluationCount())
+	require.Equal(t, 1, nextConsumer.SpanCount())
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), spanIndexToTraces(2)))
+	controller.waitForTick()
+
+	require.Equal(t, 1, mpe.EvaluationCount(), "policy should not be re-evaluated for the already-decided trace")
+	require.Equal(t, 2, nextConsumer.SpanCount())
+
+	for i, td := range nextConsumer.AllTraces() {
+		policyAttr, ok := td.ResourceSpans().At(0).ScopeSpans().At(0).Scope().Attributes().Get("tailsampling.policy")
+		require.True(t, ok, "trace %d is missing tailsampling.policy", i)
+		require.Equal(t, "mock-policy-1", policyAttr.AsString())
+	}
+}
+
 func TestLateArrivingSpanUsesDecisionCacheWhenDropped(t *testing.T) {
 	nextConsumer := new(consumertest.TracesSink)
 	controller := newTestTSPController()
