@@ -67,6 +67,43 @@ func TestParserJarray(t *testing.T) {
 		expectProcessErr bool
 	}{
 		{
+			"non-integer-numbers",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+			},
+			[]entry.Entry{
+				{
+					Body: "[1.5, 3e2, -7]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: []any{1.5, float64(300), int64(-7)},
+				},
+			},
+			false,
+			false,
+		},
+		{
+			"non-integer-numbers-with-header",
+			func(p *Config) {
+				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
+				p.Header = "ratio,count"
+			},
+			[]entry.Entry{
+				{
+					Body: "[0.25, 42]",
+				},
+			},
+			[]entry.Entry{
+				{
+					Body: map[string]any{"ratio": 0.25, "count": int64(42)},
+				},
+			},
+			false,
+			false,
+		},
+		{
 			"basic",
 			func(p *Config) {
 				p.ParseTo = entry.RootableField{Field: entry.NewBodyField()}
