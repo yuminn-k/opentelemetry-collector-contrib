@@ -7,7 +7,7 @@ change_type: bug_fix
 component: pkg/stanza
 
 # A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
-note: "Keep non-integer numbers such as `1.5` or `3e2` in `json_array_parser` instead of turning them into `0`."
+note: "Keep non-integer numbers such as `1.5` or `3e2` in `json_array_parser` instead of turning them into `0`, and fix a data race when entries are parsed concurrently."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
 issues: []

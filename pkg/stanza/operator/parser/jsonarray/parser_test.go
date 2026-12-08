@@ -3,10 +3,14 @@
 package jsonarray
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valyala/fastjson"
 	"go.opentelemetry.io/collector/component/componenttest"
 
 	commontestutil "github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/testutil"
@@ -439,4 +443,20 @@ func TestBuildParserJarray(t *testing.T) {
 		_, err := c.Build(set)
 		require.NoError(t, err)
 	})
+}
+
+func TestParserJarrayConcurrent(t *testing.T) {
+	parse := generateParseToArrayFunc(new(fastjson.ParserPool))
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Go(func() {
+			for i := range 200 {
+				want := fmt.Sprintf("g%d-%d", g, i)
+				got, err := parse(fmt.Sprintf(`[%q, %d]`, want, i))
+				assert.NoError(t, err)
+				assert.Equal(t, []any{want, int64(i)}, got)
+			}
+		})
+	}
+	wg.Wait()
 }
