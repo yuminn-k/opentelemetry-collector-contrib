@@ -519,3 +519,22 @@ func TestProcessAndBuild(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveRestoresValueOnSetError(t *testing.T) {
+	cfg := NewConfig()
+	cfg.OutputIDs = []string{"fake"}
+	cfg.OnError = "send"
+	cfg.From = entry.NewBodyField()
+	cfg.To = entry.NewAttributeField()
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	fake := testutil.NewFakeOutput(t)
+	require.NoError(t, op.SetOutputs([]operator.Operator{fake}))
+	e := entry.New()
+	e.Body = "important"
+	require.Error(t, op.Process(t.Context(), e))
+
+	got := <-fake.Received
+	require.Equal(t, "important", got.Body)
+}
