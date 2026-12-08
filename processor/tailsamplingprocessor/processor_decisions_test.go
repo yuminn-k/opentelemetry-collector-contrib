@@ -1385,6 +1385,64 @@ func TestSpanIngestRootFirstThenChild(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
+func TestSpanIngestSampledMarksPendingBatches(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	controller := newTestTSPController()
+
+	mpe := &mockPolicyEvaluator{}
+	policies := []*policy{
+		{name: "mock-policy-1", evaluator: mpe, attribute: metric.WithAttributes(attribute.String("policy", "mock-policy-1"))},
+	}
+
+	cfg := Config{
+		DecisionWait:     defaultTestDecisionWait,
+		NumTraces:        defaultNumTraces,
+		SamplingStrategy: samplingStrategySpanIngest,
+		Options: []Option{
+			withTestController(controller),
+			withPolicies(policies),
+			withRecordPolicy(),
+			withUseTracestate(),
+		},
+	}
+	p, err := newTracesProcessor(t.Context(), processortest.NewNopSettings(metadata.Type), nextConsumer, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	defer func(p processor.Traces) {
+		require.NoError(t, p.Shutdown(t.Context()))
+	}(p)
+
+	traceID := uInt64ToTraceID(51)
+	rootSpanID := uInt64ToSpanID(1)
+
+	// The first batch stays pending in storage.
+	mpe.SetDecision(samplingpolicy.NotSampled)
+	require.NoError(t, p.ConsumeTraces(t.Context(), singleSpanTrace(traceID, uInt64ToSpanID(2), rootSpanID)))
+	require.Eventually(t, func() bool { return mpe.EvaluationCount() == 1 }, time.Second, 10*time.Millisecond)
+
+	// The second batch is sampled and releases both batches.
+	th8, err := pkgsampling.TValueToThreshold("8")
+	require.NoError(t, err)
+	mpe.SetDecision(samplingpolicy.Sampled)
+	mpe.SetThreshold(th8)
+	require.NoError(t, p.ConsumeTraces(t.Context(), singleSpanTrace(traceID, rootSpanID, pcommon.SpanID{})))
+	require.Eventually(t, func() bool { return nextConsumer.SpanCount() == 2 }, time.Second, 10*time.Millisecond)
+
+	for _, td := range nextConsumer.AllTraces() {
+		for _, rs := range td.ResourceSpans().All() {
+			for _, ss := range rs.ScopeSpans().All() {
+				policyName, ok := ss.Scope().Attributes().Get("tailsampling.policy")
+				require.True(t, ok)
+				assert.Equal(t, "mock-policy-1", policyName.Str())
+				for _, span := range ss.Spans().All() {
+					assert.Equal(t, "ot=th:8", span.TraceState().AsRaw(), "span %s", span.SpanID())
+				}
+			}
+		}
+	}
+}
+
 func TestSpanIngestChildFirstThenRootPendingCleanup(t *testing.T) {
 	nextConsumer := new(consumertest.TracesSink)
 	controller := newTestTSPController()
