@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/archive"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/fileconsumer/internal/fileset"
@@ -106,4 +107,10 @@ func getFileset(fp *fingerprint.Fingerprint) *fileset.Fileset[*reader.Metadata] 
 	set := fileset.New[*reader.Metadata](0)
 	set.Add(&reader.Metadata{Fingerprint: fp})
 	return set
+}
+
+func TestNewWithEmptyStorageLogsNoError(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	archive.New(t.Context(), zap.New(core), 3, testutil.NewUnscopedMockPersister())
+	require.Empty(t, logs.All())
 }

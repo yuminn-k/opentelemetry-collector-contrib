@@ -35,8 +35,10 @@ func New(ctx context.Context, logger *zap.Logger, pollsToArchive int, persister 
 	}
 
 	// restore last known archive index
-	archiveIndex, err := getArchiveIndex(ctx, persister)
+	archiveIndex, found, err := getArchiveIndex(ctx, persister)
 	switch {
+	case !found && err == nil:
+		archiveIndex = 0
 	case err != nil:
 		logger.Error("failed to read archive index. Resetting it to 0", zap.Error(err))
 		archiveIndex = 0
@@ -160,16 +162,17 @@ func (a *archive) writeArchive(ctx context.Context, index int, rmds *fileset.Fil
 	return checkpoint.SaveKey(ctx, a.persister, rmds.Get(), archiveKey(index), ops...)
 }
 
-func getArchiveIndex(ctx context.Context, persister operator.Persister) (int, error) {
+// getArchiveIndex reports found=false when no index has been stored yet.
+func getArchiveIndex(ctx context.Context, persister operator.Persister) (int, bool, error) {
 	byteIndex, err := persister.Get(ctx, archiveIndexKey)
-	if err != nil {
-		return 0, err
+	if err != nil || byteIndex == nil {
+		return 0, false, err
 	}
 	var archiveIndex int
 	if err := json.NewDecoder(bytes.NewReader(byteIndex)).Decode(&archiveIndex); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return archiveIndex, nil
+	return archiveIndex, true, nil
 }
 
 func archiveKey(i int) string {
