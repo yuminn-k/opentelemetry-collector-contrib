@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -337,6 +338,28 @@ func TestProcessPartitionEvents_ownershipLost(t *testing.T) {
 		return nil
 	}, config, zap.NewNop())
 
+	assert.True(t, mockPC.closed)
+}
+
+func TestProcessPartitionEvents_backsOffOnReceiveError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+
+	var calls atomic.Int32
+	mockPC := &mockProcessorPartitionClient{
+		partitionID: "0",
+		onReceive: func() ([]*azeventhubs.ReceivedEventData, error) {
+			calls.Add(1)
+			// What the SDK returns once the Processor has closed the client.
+			return nil, errors.New("client has been closed by user")
+		},
+	}
+
+	processPartitionEvents(ctx, mockPC, func(_ context.Context, _ *azureEvent) error {
+		return nil
+	}, &Config{PollRate: 1, MaxPollEvents: 10}, zap.NewNop())
+
+	assert.LessOrEqual(t, calls.Load(), int32(2))
 	assert.True(t, mockPC.closed)
 }
 

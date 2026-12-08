@@ -153,25 +153,33 @@ func (h *eventhubHandler) runDistributed(ctx context.Context, host component.Hos
 	}
 	h.consumerClient = consumerClient
 
+	// A stopped Processor closes its partition clients and cannot be restarted,
+	// so the partition goroutines stop with it.
+	runCtx, cancelRun := context.WithCancel(ctx)
+
 	// Dispatch partition clients as the Processor assigns them.
 	h.wg.Go(func() {
 		for {
-			partitionClient := processor.NextPartitionClient(ctx)
+			partitionClient := processor.NextPartitionClient(runCtx)
 			if partitionClient == nil {
 				// Processor has stopped
 				return
 			}
 			h.wg.Go(func() {
-				processPartitionEvents(ctx, partitionClient, h.newMessageHandler, h.config, h.settings.Logger)
+				processPartitionEvents(runCtx, partitionClient, h.newMessageHandler, h.config, h.settings.Logger)
 			})
 		}
 	})
 
 	// Run the processor's load balancer in a background goroutine.
-	// It returns when the context is cancelled.
+	// It returns when the context is cancelled or the load balancer fails.
 	h.wg.Go(func() {
-		if err := processor.Run(ctx); err != nil {
+		defer cancelRun()
+		if err := processor.Run(runCtx); err != nil {
 			h.settings.Logger.Error("Processor exited with error", zap.Error(err))
+			if ctx.Err() == nil {
+				componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(err))
+			}
 		}
 	})
 

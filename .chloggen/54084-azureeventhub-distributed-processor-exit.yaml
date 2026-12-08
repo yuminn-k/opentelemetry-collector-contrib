@@ -1,0 +1,24 @@
+# Use this changelog template to create an entry for release notes.
+
+# One of 'breaking', 'deprecation', 'new_component', 'enhancement', 'bug_fix'
+change_type: bug_fix
+
+# The name of the component, or a single word describing the area of concern, (e.g. receiver/filelog)
+component: receiver/azure_event_hub
+
+# A brief description of the change.  Surround your text with quotes ("") if it needs to start with a backtick (`).
+note: Stop partition loops and report a fatal component status when the distributed-mode Processor exits with an error, and wait one poll interval after a receive error.
+
+# Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
+issues: [54084]
+
+# (Optional) One or more lines of additional information to render under the main note that will be used for the changelog.
+# These lines will be rendered as part of a series of steps or as part of a list.
+# Use pipe '|' to separate lines.
+subtext: |
+  Before, a checkpoint store error during load balancing left every owned partition retrying a closed client in a tight loop while the receiver reported healthy.
+
+# If your change doesn't affect end users or the exported API, you can omit this field or set it to the empty list.
+# Include 'user' if the change affects end users.
+# Include 'api' if the change affects the exported Go API.
+change_logs: [user]

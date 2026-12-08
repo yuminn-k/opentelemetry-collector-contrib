@@ -493,6 +493,12 @@ func processPartitionEvents(
 				return
 			}
 			logger.Error("Error receiving events in distributed mode", zap.Error(err), zap.String("partition", partitionClient.PartitionID()))
+			// Errors such as a closed client return at once, so wait before polling again.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second * time.Duration(pollRate)):
+			}
 			continue
 		}
 
