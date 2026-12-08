@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/processor/processortest"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	pkgsampling "github.com/open-telemetry/opentelemetry-collector-contrib/pkg/sampling"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor/cache"
@@ -852,6 +854,65 @@ func TestLateArrivingSpanBeforeEvictionUsesEffectiveThreshold(t *testing.T) {
 
 	lateTracestate := nextConsumer.AllTraces()[1].ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).TraceState().AsRaw()
 	require.Contains(t, lateTracestate, "th:8", "late-arriving span should carry the same threshold as the original decision")
+}
+
+// TestLateArrivingSpanBeforeEvictionWhenDropped verifies that a span arriving
+// after a Dropped decision, while the trace is still in memory, is not
+// forwarded and does not log an unexpected decision warning.
+func TestLateArrivingSpanBeforeEvictionWhenDropped(t *testing.T) {
+	nextConsumer := new(consumertest.TracesSink)
+	controller := newTestTSPController()
+
+	mpe := &mockPolicyEvaluator{}
+	policies := []*policy{
+		{name: "mock-policy-1", evaluator: mpe, attribute: metric.WithAttributes(attribute.String("policy", "mock-policy-1"))},
+	}
+
+	cfg := Config{
+		SamplingStrategy: samplingStrategyTraceComplete,
+		DecisionWait:     defaultTestDecisionWait * 10,
+		NumTraces:        defaultNumTraces,
+		// No decision cache configured, so the trace stays in memory after
+		// its decision and the late span takes processTrace's late path.
+		Options: []Option{
+			withTestController(controller),
+			withPolicies(policies),
+		},
+	}
+	core, logs := observer.New(zap.WarnLevel)
+	settings := processortest.NewNopSettings(metadata.Type)
+	settings.Logger = zap.New(core)
+
+	p, err := newTracesProcessor(t.Context(), settings, nextConsumer, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, p.Start(t.Context(), componenttest.NewNopHost()))
+	defer func(p processor.Traces) {
+		require.NoError(t, p.Shutdown(t.Context()))
+	}(p)
+
+	traceID := uInt64ToTraceID(1)
+	mpe.SetDecision(samplingpolicy.Dropped)
+
+	spanIndexToTraces := func(spanIndex uint64) ptrace.Traces {
+		traces := ptrace.NewTraces()
+		span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(traceID)
+		span.SetSpanID(uInt64ToSpanID(spanIndex))
+		return traces
+	}
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), spanIndexToTraces(1)))
+	controller.waitForTick()
+	controller.waitForTick()
+	require.Equal(t, 1, mpe.EvaluationCount())
+
+	require.NoError(t, p.ConsumeTraces(t.Context(), spanIndexToTraces(2)))
+	controller.waitForTick()
+
+	require.Equal(t, 1, mpe.EvaluationCount(), "policy should not be re-evaluated for the already-decided trace")
+	require.Equal(t, 0, nextConsumer.SpanCount())
+	require.Empty(t, logs.FilterMessage("Unexpected sampling decision").All())
 }
 
 func TestLateArrivingSpanUsesDecisionCacheWhenDropped(t *testing.T) {
