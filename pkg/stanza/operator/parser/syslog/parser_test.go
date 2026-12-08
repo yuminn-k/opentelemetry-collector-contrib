@@ -111,6 +111,41 @@ func TestSyslogParseRFC3164Multiline(t *testing.T) {
 	}
 }
 
+func TestSyslogSkipPriHeaderWithAngleBracketsInMessage(t *testing.T) {
+	tests := []struct {
+		protocol string
+		body     string
+	}{
+		{syslog.RFC3164, "Sep 24 16:47:33 realejo login[3242]: got <12> bytes"},
+		{syslog.RFC5424, "1 2015-08-05T21:58:59.693Z 192.168.2.132 SecureAuth0 23108 ID52020 - got <12> bytes"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.protocol, func(t *testing.T) {
+			cfg := basicConfig()
+			cfg.Protocol = tc.protocol
+			cfg.AllowSkipPriHeader = true
+
+			op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+			require.NoError(t, err)
+
+			fake := testutil.NewFakeOutput(t)
+			require.NoError(t, op.SetOutputs([]operator.Operator{fake}))
+
+			newEntry := entry.New()
+			newEntry.Body = tc.body
+			require.NoError(t, op.Process(t.Context(), newEntry))
+
+			select {
+			case e := <-fake.Received:
+				require.Equal(t, "got <12> bytes", e.Attributes["message"])
+				require.NotContains(t, e.Attributes, "priority")
+			case <-time.After(time.Second):
+				require.FailNow(t, "Timed out waiting for entry to be processed")
+			}
+		})
+	}
+}
+
 func TestSyslogParseRFC5424_SDNameTooLong(t *testing.T) {
 	cfg := basicConfig()
 	cfg.Protocol = syslog.RFC5424

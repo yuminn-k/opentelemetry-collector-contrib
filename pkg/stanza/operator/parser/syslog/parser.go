@@ -22,7 +22,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/operator/helper"
 )
 
-var priRegex = regexp.MustCompile(`<\d{1,3}>`)
+var priRegex = regexp.MustCompile(`^<\d{1,3}>`)
 
 // octetCountingPrefixRegex matches the RFC 6587 octet counting frame prefix
 // (a non-zero message length followed by a space). It mirrors the framing regex
