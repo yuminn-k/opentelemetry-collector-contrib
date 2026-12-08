@@ -51,8 +51,9 @@ func NewFromFile(file *os.File, size int, decompressData bool, logger *zap.Logge
 		}
 		defer uncompressedData.Close()
 
-		n, err := uncompressedData.Read(buf)
-		if err != nil && !errors.Is(err, io.EOF) {
+		// A single Read can stop at a flushed deflate block or a gzip member boundary.
+		n, err := io.ReadFull(uncompressedData, buf)
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, fmt.Errorf("error reading fingerprint bytes: %w", err)
 		}
 		return New(buf[:n]), nil

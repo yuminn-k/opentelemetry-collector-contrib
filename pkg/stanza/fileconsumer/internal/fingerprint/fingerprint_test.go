@@ -416,3 +416,47 @@ func TestNewFromFileGzipOffset(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, nonZeroOffset, currentOffset)
 }
+
+// A gzip reader may return fewer bytes than requested from a single Read, for example at a
+// flushed deflate block or at the end of a gzip member, so the fingerprint must still cover
+// all data up to the fingerprint size.
+func TestNewFromFileGzipShortRead(t *testing.T) {
+	first := []byte("first line\n")
+	second := []byte("second line\n")
+	data := append(append([]byte{}, first...), second...)
+
+	for _, tc := range []struct {
+		name  string
+		split func(*gzip.Writer, io.Writer) *gzip.Writer
+	}{
+		{
+			name: "flushed_block",
+			split: func(w *gzip.Writer, _ io.Writer) *gzip.Writer {
+				require.NoError(t, w.Flush())
+				return w
+			},
+		},
+		{
+			name: "multiple_members",
+			split: func(w *gzip.Writer, f io.Writer) *gzip.Writer {
+				require.NoError(t, w.Close())
+				return gzip.NewWriter(f)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compressedFile := filetest.OpenTempWithPattern(t, t.TempDir(), "*.gz")
+			gzipWriter := gzip.NewWriter(compressedFile)
+			_, err := gzipWriter.Write(first)
+			require.NoError(t, err)
+			gzipWriter = tc.split(gzipWriter, compressedFile)
+			_, err = gzipWriter.Write(second)
+			require.NoError(t, err)
+			require.NoError(t, gzipWriter.Close())
+
+			fp, err := NewFromFile(compressedFile, len(data), true, zap.NewNop())
+			require.NoError(t, err)
+			require.Equal(t, data, fp.Bytes())
+		})
+	}
+}
