@@ -5,7 +5,6 @@ package header // import "github.com/open-telemetry/opentelemetry-collector-cont
 
 import (
 	"context"
-	"fmt"
 
 	"go.opentelemetry.io/collector/component"
 
@@ -48,11 +47,13 @@ func (e *pipelineOutput) Process(_ context.Context, ent *entry.Entry) error {
 	return nil
 }
 
-func (e *pipelineOutput) WaitForEntry(ctx context.Context) (*entry.Entry, error) {
+// NextEntry returns the entry emitted by the header pipeline, if any.
+// Operators process entries synchronously, so an empty channel means the entry was dropped.
+func (e *pipelineOutput) NextEntry() (*entry.Entry, bool) {
 	select {
-	case <-ctx.Done():
-		return nil, fmt.Errorf("wait for entry: %w", ctx.Err())
 	case ent := <-e.logChan:
-		return ent, nil
+		return ent, true
+	default:
+		return nil, false
 	}
 }

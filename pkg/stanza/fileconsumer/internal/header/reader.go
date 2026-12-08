@@ -57,12 +57,12 @@ func (r *Reader) Process(ctx context.Context, token string, fileAttributes map[s
 
 	if err := firstOperator.Process(ctx, newEntry); err != nil {
 		r.set.Logger.Error("process header entry", zap.Error(err))
-		// Do not return yet. An entry was added to the logsChan which must be consumed generically.
+		// Do not return yet. Unless the operator dropped it, the entry still reached the output and must be consumed.
 	}
 
-	ent, err := r.output.WaitForEntry(ctx)
-	if err != nil {
-		return fmt.Errorf("wait for header entry: %w", err)
+	ent, ok := r.output.NextEntry()
+	if !ok {
+		return nil
 	}
 
 	// Copy resultant attributes over current set of attributes (upsert)
