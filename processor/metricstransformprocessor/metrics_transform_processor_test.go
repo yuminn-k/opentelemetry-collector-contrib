@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/processor/processortest"
 	"go.uber.org/zap"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/coreinternal/aggregateutil"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/metricstransformprocessor/internal/metadata"
 )
 
@@ -138,4 +139,27 @@ func lessAttributes(a, b pcommon.Map) bool {
 	}
 
 	return false
+}
+
+func TestMetricMetadataIsKept(t *testing.T) {
+	newMetric := func() pmetric.Metric {
+		m := pmetric.NewMetric()
+		m.SetName("m")
+		m.Metadata().PutStr("prometheus.type", "unknown")
+		dps := m.SetEmptyGauge().DataPoints()
+		dps.AppendEmpty().Attributes().PutStr("a", "1")
+		dps.AppendEmpty().Attributes().PutStr("a", "2")
+		return m
+	}
+	want := map[string]any{"prometheus.type": "unknown"}
+
+	t.Run("aggregate_labels", func(t *testing.T) {
+		m := newMetric()
+		require.NoError(t, aggregateLabelsOp(m, nil, aggregateutil.Sum))
+		assert.Equal(t, want, m.Metadata().AsRaw())
+	})
+	t.Run("partial label match", func(t *testing.T) {
+		f := internalFilterStrict{include: "m", attrMatchers: map[string]StringMatcher{"a": strictMatcher("1")}}
+		assert.Equal(t, want, extractMetricWithMatchingAttrs(newMetric(), f).Metadata().AsRaw())
+	})
 }

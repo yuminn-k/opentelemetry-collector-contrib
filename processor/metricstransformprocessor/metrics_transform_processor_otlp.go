@@ -163,6 +163,7 @@ func extractMetricWithMatchingAttrs(metric pmetric.Metric, f internalFilter) pme
 	newMetric.SetName(metric.Name())
 	newMetric.SetDescription(metric.Description())
 	newMetric.SetUnit(metric.Unit())
+	metric.Metadata().CopyTo(newMetric.Metadata())
 
 	switch metric.Type() {
 	//exhaustive:enforce
@@ -472,6 +473,7 @@ func copyMetricDetails(from, to pmetric.Metric) {
 	to.SetName(from.Name())
 	to.SetUnit(from.Unit())
 	to.SetDescription(from.Description())
+	from.Metadata().CopyTo(to.Metadata())
 	//exhaustive:enforce
 	switch from.Type() {
 	case pmetric.MetricTypeGauge:
