@@ -1931,10 +1931,12 @@ func (c *WatchClient) getIdentifiersFromAssoc(pod *Pod) []PodIdentifier {
 					attr = pod.Name
 				case string(conventions.K8SPodUIDKey):
 					attr = pod.PodUID
-				case string(conventions.HostNameKey):
-					attr = pod.Address
 				// k8s.pod.ip is set by passthrough mode
-				case string(conventions.K8SPodIPKey):
+				case string(conventions.HostNameKey), string(conventions.K8SPodIPKey):
+					// Host network pods share the node IP, as for the connection source above.
+					if pod.HostNetwork {
+						skip = true
+					}
 					attr = pod.Address
 				case string(conventions.ContainerIDKey):
 					// At this point just an empty attr is added and we remember the position.

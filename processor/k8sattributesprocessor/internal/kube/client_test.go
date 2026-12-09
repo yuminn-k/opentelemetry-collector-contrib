@@ -403,6 +403,27 @@ func TestPodHostNetwork(t *testing.T) {
 	assert.False(t, got.Ignore)
 }
 
+func TestPodHostNetworkIPResourceAttributeAssociation(t *testing.T) {
+	for _, name := range []string{"k8s.pod.ip", "host.name"} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newTestClient(t)
+			c.Associations = []Association{{Sources: []AssociationSource{{From: ResourceSource, Name: name}}}}
+
+			pod := &api_v1.Pod{}
+			pod.Name = "podA"
+			pod.UID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+			pod.Status.PodIP = "1.1.1.1"
+			pod.Spec.HostNetwork = true
+			c.handlePodAdd(pod)
+
+			_, ok := c.GetPod(PodIdentifier{PodIdentifierAttributeFromResourceAttribute(name, "1.1.1.1")})
+			assert.False(t, ok)
+			_, ok = c.GetPod(newPodIdentifier("resource_attribute", "k8s.pod.uid", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"))
+			assert.True(t, ok)
+		})
+	}
+}
+
 // TestPodCreate tests that a new pod, created after otel-collector starts, has its attributes set
 // correctly
 func TestPodCreate(t *testing.T) {
