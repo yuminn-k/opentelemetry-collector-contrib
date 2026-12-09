@@ -4,11 +4,16 @@
 package receivercreator
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
@@ -118,4 +123,42 @@ func TestValidateSetEndpointFromConfig(t *testing.T) {
 	require.Equal(t, map[string]any{endpointConfigKey: "an.endpoint"}, inheritedEndpointConfMap.ToStringMap())
 	require.Equal(t, "an.endpoint", inheritedEndpoint)
 	require.NoError(t, inheritedErr)
+}
+
+type startTrackingReceiver struct {
+	startErr error
+	shutdown bool
+}
+
+func (r *startTrackingReceiver) Start(context.Context, component.Host) error { return r.startErr }
+
+func (r *startTrackingReceiver) Shutdown(context.Context) error {
+	r.shutdown = true
+	return nil
+}
+
+func TestStartShutsDownReceiversWhenStartFails(t *testing.T) {
+	logsRcvr := &startTrackingReceiver{}
+	metricsRcvr := &startTrackingReceiver{startErr: errors.New("port in use")}
+	factory := receiver.NewFactory(
+		component.MustNewType("flaky"),
+		func() component.Config { return &struct{}{} },
+		receiver.WithLogs(func(context.Context, receiver.Settings, component.Config, consumer.Logs) (receiver.Logs, error) {
+			return logsRcvr, nil
+		}, component.StabilityLevelAlpha),
+		receiver.WithMetrics(func(context.Context, receiver.Settings, component.Config, consumer.Metrics) (receiver.Metrics, error) {
+			return metricsRcvr, nil
+		}, component.StabilityLevelAlpha),
+	)
+	host := &mockHostFactories{factories: otelcol.Factories{Receivers: map[component.Type]receiver.Factory{factory.Type(): factory}}}
+	run := newReceiverRunner(receivertest.NewNopSettings(metadata.Type), host)
+
+	_, err := run.start(
+		receiverConfig{id: component.MustNewID("flaky"), config: userConfigMap{}, endpointID: "endpoint.id"},
+		userConfigMap{},
+		&enhancingConsumer{logs: consumertest.NewNop(), metrics: consumertest.NewNop()},
+	)
+	require.ErrorContains(t, err, "port in use")
+	assert.True(t, logsRcvr.shutdown, "receiver that started must be shut down")
+	assert.True(t, metricsRcvr.shutdown, "receiver that failed to start must be shut down")
 }

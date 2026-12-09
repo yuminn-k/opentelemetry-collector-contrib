@@ -121,6 +121,8 @@ func (run *receiverRunner) start(
 	}
 
 	if err = wr.Start(context.Background(), run.host); err != nil {
+		// Stop the signals that did start, and let the failed ones release what they acquired.
+		err = multierr.Append(err, wr.Shutdown(context.Background()))
 		return nil, fmt.Errorf("failed starting endpoint-derived receiver: %w", err)
 	}
 
