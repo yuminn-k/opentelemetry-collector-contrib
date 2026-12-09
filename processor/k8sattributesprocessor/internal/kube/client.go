@@ -2052,14 +2052,18 @@ func (c *WatchClient) forgetPod(pod *api_v1.Pod) {
 		identifiers = c.getIdentifiersFromAssoc(podToRemove)
 	}
 
+	var requests []deleteRequest
+	c.m.RLock()
 	for i := range identifiers {
 		id := identifiers[i]
-		p, ok := c.GetPod(id)
-
-		if ok && p.PodUID == string(pod.UID) {
-			c.appendDeleteQueue(id, p)
+		// Read the map directly: GetPod hides ignored pods, which would then never be deleted.
+		if p, ok := c.Pods[id]; ok && p.PodUID == string(pod.UID) {
+			requests = append(requests, deleteRequest{id: id, pod: p})
 		}
 	}
+	c.m.RUnlock()
+
+	c.appendDeleteRequests(requests)
 }
 
 // staleIdentifierDeleteRequestsLocked returns delete requests for all identifiers

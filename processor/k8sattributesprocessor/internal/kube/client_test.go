@@ -6567,6 +6567,24 @@ func TestPodDeleteIPMissingFromDeleteEvent(t *testing.T) {
 	assert.Empty(t, c.Pods)
 }
 
+func TestPodDeleteIgnoredPod(t *testing.T) {
+	c, _ := newTestClient(t)
+
+	// jaeger-agent pods are excluded by newTestClient, so the cached pod has Ignore set.
+	pod := &api_v1.Pod{}
+	pod.Name = "jaeger-agent-abc"
+	pod.UID = "uid-ignored"
+	pod.Status.PodIP = "5.5.5.5"
+	c.handlePodAdd(pod)
+	require.Len(t, c.Pods, 3)
+
+	c.deleteQueue = c.deleteQueue[:0]
+	c.handlePodDelete(pod)
+	c.deleteLoopProcessing(0)
+
+	assert.Empty(t, c.Pods)
+}
+
 func TestHandleUpdateEvictsReplacedUID(t *testing.T) {
 	newObj := func(uid string) *meta_v1.PartialObjectMetadata {
 		return &meta_v1.PartialObjectMetadata{
