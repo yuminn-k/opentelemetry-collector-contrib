@@ -2521,3 +2521,27 @@ func BenchmarkMoveResourcesIfMetrics(b *testing.B) {
 		assert.Equal(b, 16, to.DataPointCount())
 	}
 }
+
+func TestDataPointsKeepMetricMetadata(t *testing.T) {
+	newMetrics := func() pmetric.Metrics {
+		md := pmetric.NewMetrics()
+		m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		m.SetName("m")
+		m.Metadata().PutStr("prometheus.type", "unknown")
+		m.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+		return md
+	}
+	all := func(pmetric.ResourceMetrics, pmetric.ScopeMetrics, pmetric.Metric, any) bool { return true }
+
+	for name, route := range map[string]func(from, to pmetric.Metrics){
+		"copy": func(from, to pmetric.Metrics) { pmetricutil.CopyDataPointsWithContextIf(from, to, all) },
+		"move": func(from, to pmetric.Metrics) { pmetricutil.MoveDataPointsWithContextIf(from, to, all) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			to := pmetric.NewMetrics()
+			route(newMetrics(), to)
+			got := to.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Metadata().AsRaw()
+			assert.Equal(t, map[string]any{"prometheus.type": "unknown"}, got)
+		})
+	}
+}
