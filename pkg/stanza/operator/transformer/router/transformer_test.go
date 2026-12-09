@@ -424,3 +424,40 @@ func TestProcessBatchContinuesOnAttributeError(t *testing.T) {
 	passedEntries1 := calls1[0].Arguments.Get(1).([]*entry.Entry)
 	require.Len(t, passedEntries1, 2) // Only the two valid entries should be routed
 }
+
+// TestRouteOutputsDoNotShareEntries verifies that a change made by one output
+// of a route is not visible to the next output of the same route.
+func TestRouteOutputsDoNotShareEntries(t *testing.T) {
+	cfg := NewConfigWithID("test_operator_id")
+	cfg.Routes = []*RouteConfig{{Expression: "true", OutputIDs: []string{"output1", "output2"}}}
+	op, err := cfg.Build(componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+
+	mark := func(e *entry.Entry) { e.Attributes = map[string]any{"seen_by": "output1"} }
+	var seen []any
+	record := func(e *entry.Entry) { seen = append(seen, e.Attributes["seen_by"]) }
+
+	mock1 := testutil.NewMockOperator("output1")
+	mock1.On("ProcessBatch", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		for _, e := range args.Get(1).([]*entry.Entry) {
+			mark(e)
+		}
+	})
+	mock1.On("Process", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		mark(args.Get(1).(*entry.Entry))
+	})
+	mock2 := testutil.NewMockOperator("output2")
+	mock2.On("ProcessBatch", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		for _, e := range args.Get(1).([]*entry.Entry) {
+			record(e)
+		}
+	})
+	mock2.On("Process", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		record(args.Get(1).(*entry.Entry))
+	})
+	require.NoError(t, op.SetOutputs([]operator.Operator{mock1, mock2}))
+
+	require.NoError(t, op.ProcessBatch(t.Context(), []*entry.Entry{entry.New()}))
+	require.NoError(t, op.Process(t.Context(), entry.New()))
+	require.Equal(t, []any{nil, nil}, seen)
+}

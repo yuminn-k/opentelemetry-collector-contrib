@@ -76,8 +76,16 @@ func (t *Transformer) ProcessBatch(ctx context.Context, entries []*entry.Entry) 
 	// Process batches for each route
 	for routeIdx, batch := range routeEntries {
 		route := t.routes[routeIdx]
-		for _, output := range route.OutputOperators {
-			if err := output.ProcessBatch(ctx, batch); err != nil {
+		for i, output := range route.OutputOperators {
+			out := batch
+			if i < len(route.OutputOperators)-1 {
+				// Give every output but the last its own copy, as WriterOperator.WriteBatch does.
+				out = make([]*entry.Entry, len(batch))
+				for j, ent := range batch {
+					out[j] = ent.Copy()
+				}
+			}
+			if err := output.ProcessBatch(ctx, out); err != nil {
 				t.Logger().Error("Failed to process batch", zap.Int("batch_size", len(batch)), zap.Error(err))
 			}
 		}
@@ -109,8 +117,13 @@ func (t *Transformer) Process(ctx context.Context, entry *entry.Entry) error {
 				return err
 			}
 
-			for _, output := range route.OutputOperators {
-				if err = output.Process(ctx, entry); err != nil {
+			for i, output := range route.OutputOperators {
+				e := entry
+				if i < len(route.OutputOperators)-1 {
+					// Give every output but the last its own copy, as WriterOperator.Write does.
+					e = entry.Copy()
+				}
+				if err = output.Process(ctx, e); err != nil {
 					t.Logger().Error("Failed to process entry", zapAttributes(entry, err)...)
 				}
 			}
