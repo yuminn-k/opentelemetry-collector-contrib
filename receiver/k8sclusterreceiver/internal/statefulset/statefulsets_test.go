@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/experimentalmetricmetadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver/internal/testutils"
 )
@@ -156,4 +157,20 @@ func TestTransform(t *testing.T) {
 		},
 	}
 	assert.Equal(t, want, Transform(orig))
+}
+
+func TestGetMetadataAfterTransform(t *testing.T) {
+	ss := &appsv1.StatefulSet{
+		ObjectMeta: v1.ObjectMeta{Name: "my-statefulset", Namespace: "default", UID: "test-statefulset-uid"},
+		Status: appsv1.StatefulSetStatus{
+			CurrentRevision: "my-statefulset-6f5b9d7c8",
+			UpdateRevision:  "my-statefulset-7d9c4b6f5",
+		},
+	}
+
+	// The informer stores and hands out transformed objects, so metadata is built from them.
+	md := GetMetadata(Transform(ss))[experimentalmetricmetadata.ResourceID("test-statefulset-uid")]
+	require.NotNil(t, md)
+	assert.Equal(t, "my-statefulset-6f5b9d7c8", md.Metadata[statefulSetCurrentVersion])
+	assert.Equal(t, "my-statefulset-7d9c4b6f5", md.Metadata[statefulSetUpdateVersion])
 }
