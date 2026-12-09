@@ -35,6 +35,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 	"go.uber.org/multierr"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadata"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter/internal/metadatatest"
@@ -1172,4 +1174,28 @@ func TestReadPrompbFromWALReleasesLockOnError(t *testing.T) {
 		require.True(t, pwal.mu.TryLock(), "the WAL lock must be released when the WAL is closed")
 		pwal.mu.Unlock()
 	})
+}
+
+func TestWALSkipsUndecodableEntry(t *testing.T) {
+	var exported atomic.Int64
+	sink := func(_ context.Context, reqL []*prompb.WriteRequest) error {
+		exported.Add(int64(len(reqL)))
+		return nil
+	}
+	pwal, err := newWAL(&WALConfig{Directory: t.TempDir(), BufferSize: 1}, exportertest.NewNopSettings(metadata.Type), sink)
+	require.NoError(t, err)
+	require.NoError(t, pwal.retrieveWALIndices())
+	require.NoError(t, pwal.wal.Write(1, []byte{0xff, 0xff}))
+	pwal.wWALIndex.Store(1)
+	require.NoError(t, pwal.persistToWAL(t.Context(), []*prompb.WriteRequest{{Timeseries: []prompb.TimeSeries{{Labels: []prompb.Label{{Name: "a", Value: "b"}}}}}}))
+
+	core, logs := observer.New(zap.ErrorLevel)
+	ctx, cancel := context.WithCancel(contextWithLogger(t.Context(), zap.New(core)))
+	defer cancel()
+	require.NoError(t, pwal.run(ctx))
+	t.Cleanup(func() { _ = pwal.stop() })
+
+	require.Eventually(t, func() bool { return exported.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, 1, logs.FilterMessage("dropping undecodable write-ahead log entry").Len())
+	assert.Equal(t, 0, logs.FilterMessage("error processing WAL entries").Len())
 }

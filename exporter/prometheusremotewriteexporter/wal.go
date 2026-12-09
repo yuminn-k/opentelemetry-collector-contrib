@@ -207,6 +207,7 @@ var (
 	errAlreadyClosed = errors.New("already closed")
 	errNilWAL        = errors.New("wal is nil")
 	errWALTimeout    = errors.New("WAL read timed out waiting for new data")
+	errCorruptEntry  = errors.New("undecodable WAL entry")
 )
 
 // retrieveWALIndices queries the WriteAheadLog for its current first and last indices.
@@ -385,6 +386,13 @@ func (prweWAL *prweWAL) continuallyPopWALThenExport(ctx context.Context, signalS
 				default:
 				}
 			}
+			continue
+		}
+		if errors.Is(err, errCorruptEntry) {
+			if logger, lErr := loggerFromContext(ctx); lErr == nil {
+				logger.Error("dropping undecodable write-ahead log entry", zap.Error(err))
+			}
+			err = nil
 			continue
 		}
 		if err != nil {
@@ -587,8 +595,10 @@ func (prweWAL *prweWAL) readPrompbFromWAL(ctx context.Context, index uint64) (wr
 			req := new(prompb.WriteRequest)
 			err = proto.Unmarshal(protoBlob, req)
 			if err != nil {
+				// Move past the entry so it is truncated with the next exported batch instead of being read forever.
+				prweWAL.rWALIndex.Add(1)
 				prweWAL.mu.Unlock()
-				return nil, err
+				return nil, fmt.Errorf("%w at index %d: %w", errCorruptEntry, index, err)
 			}
 
 			// Now increment the WAL's read index.
