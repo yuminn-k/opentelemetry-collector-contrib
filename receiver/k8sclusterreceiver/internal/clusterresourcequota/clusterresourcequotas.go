@@ -46,7 +46,7 @@ func RecordMetrics(mb *metadata.MetricsBuilder, crq *quotav1.ClusterResourceQuot
 
 func extractValue(k v1.ResourceName, v resource.Quantity) int64 {
 	val := v.Value()
-	if strings.HasSuffix(string(k), ".cpu") {
+	if k == v1.ResourceCPU || strings.HasSuffix(string(k), ".cpu") {
 		val = v.MilliValue()
 	}
 	return val
