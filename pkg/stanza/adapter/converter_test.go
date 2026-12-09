@@ -342,6 +342,18 @@ func TestHashResource(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:     "int",
+			baseline: map[string]any{"a": 1},
+			same:     []map[string]any{{"a": 1}},
+			diff:     []map[string]any{{"a": 2}},
+		},
+		{
+			name:     "uint",
+			baseline: map[string]any{"a": uint(1)},
+			same:     []map[string]any{{"a": uint(1)}},
+			diff:     []map[string]any{{"a": uint(2)}},
+		},
 	}
 
 	for _, tc := range testcases {

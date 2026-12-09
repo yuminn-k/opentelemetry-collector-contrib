@@ -277,7 +277,11 @@ func HashResource(resource map[string]any) uint64 {
 			_, _ = hw.h.WriteString(t)
 		case []byte:
 			_, _ = hw.h.Write(t)
-		case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		case int:
+			binary.Write(hw.h, binary.BigEndian, int64(t)) //nolint:errcheck // nothing to do about it
+		case uint:
+			binary.Write(hw.h, binary.BigEndian, uint64(t)) //nolint:errcheck // nothing to do about it
+		case bool, int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64:
 			binary.Write(hw.h, binary.BigEndian, t) //nolint:errcheck // nothing to do about it
 		default:
 			b, _ := json.Marshal(t)
