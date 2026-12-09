@@ -380,6 +380,8 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 			}
 			compiledRegexes = append(compiledRegexes, re)
 		}
+		// Rebuild the list: start runs again each time leadership is regained.
+		var namespaces []string
 		for _, ns := range allNamespaces.Items {
 			excluded := false
 			for _, re := range compiledRegexes {
@@ -389,9 +391,10 @@ func (kr *k8sobjectsreceiver) start(ctx context.Context, reg *informer.FactoryRe
 				}
 			}
 			if !excluded {
-				object.Namespaces = append(object.Namespaces, ns.GetName())
+				namespaces = append(namespaces, ns.GetName())
 			}
 		}
+		object.Namespaces = namespaces
 
 		kr.setting.Logger.Info("Collecting from namespaces", zap.Strings("namespaces", object.Namespaces))
 	}

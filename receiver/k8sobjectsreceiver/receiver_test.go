@@ -4,8 +4,10 @@
 package k8sobjectsreceiver
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +34,7 @@ import (
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/storagetest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory/checkpoint"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory/informer"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sleaderelectortest"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sobjectsreceiver/internal/metadata"
 )
@@ -1132,4 +1135,44 @@ func TestDropManagedFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExcludeNamespacesAfterLeaderReelection(t *testing.T) {
+	fakeLeaderElection := &k8sleaderelectortest.FakeLeaderElection{}
+	fakeHost := &k8sleaderelectortest.FakeHost{FakeLeaderElection: fakeLeaderElection}
+	leaderElectorID := component.MustNewID("k8s_leader_elector")
+
+	mockClient := newMockDynamicClient()
+	mockClient.createNamespaces(
+		generateNamespace("default", "1"),
+		generateNamespace("default_ignore", "2"),
+	)
+	rCfg := createDefaultConfig().(*Config)
+	rCfg.makeDynamicClient = mockClient.getMockDynamicClient
+	rCfg.makeDiscoveryClient = getMockDiscoveryClient
+	rCfg.ErrorMode = PropagateError
+	rCfg.K8sLeaderElector = &leaderElectorID
+	rCfg.Objects = []*K8sObjectsConfig{{
+		Name:              "pods",
+		Mode:              k8sinventory.WatchMode,
+		ExcludeNamespaces: []strmatch.Config{{Regex: "default_ignore"}},
+	}}
+
+	r, err := newReceiver(receivertest.NewNopSettings(metadata.Type), rCfg, consumertest.NewNop())
+	require.NoError(t, err)
+	kr := r.(*k8sobjectsreceiver)
+	var seen [][]string
+	observerFunc := kr.observerFunc
+	kr.observerFunc = func(ctx context.Context, reg *informer.FactoryRegistry, object *K8sObjectsConfig) (k8sinventory.Observer, error) {
+		seen = append(seen, slices.Clone(object.Namespaces))
+		return observerFunc(ctx, reg, object)
+	}
+
+	require.NoError(t, kr.Start(t.Context(), fakeHost))
+	fakeLeaderElection.InvokeOnLeading()
+	fakeLeaderElection.InvokeOnStopping()
+	fakeLeaderElection.InvokeOnLeading()
+	require.NoError(t, r.Shutdown(t.Context()))
+
+	assert.Equal(t, [][]string{{"default"}, {"default"}}, seen)
 }
