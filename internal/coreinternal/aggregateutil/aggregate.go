@@ -17,6 +17,7 @@ func CopyMetricDetails(from, to pmetric.Metric) {
 	to.SetName(from.Name())
 	to.SetUnit(from.Unit())
 	to.SetDescription(from.Description())
+	from.Metadata().CopyTo(to.Metadata())
 	//exhaustive:enforce
 	switch from.Type() {
 	case pmetric.MetricTypeGauge:

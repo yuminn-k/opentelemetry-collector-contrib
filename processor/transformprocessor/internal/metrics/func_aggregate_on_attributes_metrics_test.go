@@ -484,3 +484,23 @@ func BenchmarkAggregateOnAttributes(b *testing.B) {
 		}
 	}
 }
+
+func Test_aggregateKeepsMetricMetadata(t *testing.T) {
+	onAttributes, err := AggregateOnAttributes(aggregateutil.Sum, ottl.NewTestingOptional[[]string]([]string{"key1"}))
+	require.NoError(t, err)
+	onAttributeValue, err := AggregateOnAttributeValue(aggregateutil.Sum, "key1", []string{"val1"}, "new")
+	require.NoError(t, err)
+
+	for name, evaluate := range map[string]ottl.ExprFunc[*ottlmetric.TransformContext]{
+		"aggregate_on_attributes":      onAttributes,
+		"aggregate_on_attribute_value": onAttributeValue,
+	} {
+		t.Run(name, func(t *testing.T) {
+			metric := getTestGaugeMetricMultiple()
+			metric.Metadata().PutStr("prometheus.type", "unknown")
+			_, err := evaluate(t.Context(), ottlmetric.NewTransformContext(pmetric.NewResourceMetrics(), pmetric.NewScopeMetrics(), metric))
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"prometheus.type": "unknown"}, metric.Metadata().AsRaw())
+		})
+	}
+}
