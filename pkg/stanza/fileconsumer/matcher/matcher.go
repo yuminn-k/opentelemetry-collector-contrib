@@ -217,12 +217,17 @@ func (m Matcher) MatchFiles() ([]string, error) {
 	}
 
 	var result []string
+	var filterErrs error
 	for _, groupedFiles := range groups {
 		groupResult, err := filter.Filter(groupedFiles, m.regex, m.filterOpts...)
 		if len(groupResult) == 0 {
-			return groupResult, multierr.Append(err, errs)
+			filterErrs = multierr.Append(filterErrs, err)
+			continue
 		}
 		result = append(result, groupResult...)
+	}
+	if len(result) == 0 {
+		return result, multierr.Append(filterErrs, errs)
 	}
 
 	return result, errs

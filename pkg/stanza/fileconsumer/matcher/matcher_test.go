@@ -511,6 +511,25 @@ func TestMatcher(t *testing.T) {
 			expected: []string{"err.a.123456789.log", "err.a.123456788.log", "err.a.123456787.log", "err.a.123456786.log", "err.b.123456789.log", "err.b.123456788.log"},
 		},
 		{
+			name:    "Numeric Sorting with grouping, group without valid keys",
+			files:   []string{"err.a.1.log", "err.a.2.log", "err.b.x.log"},
+			include: []string{"err.*.log"},
+			exclude: []string{},
+			filterCriteria: OrderingCriteria{
+				TopN:    new(6),
+				GroupBy: `err\.(?P<value>[a-z]+).*log`,
+				Regex:   `err\.[a-z]\.(?P<value>\d+).*log`,
+				SortBy: []Sort{
+					{
+						SortType:  sortTypeNumeric,
+						RegexKey:  "value",
+						Ascending: false,
+					},
+				},
+			},
+			expected: []string{"err.a.2.log", "err.a.1.log"},
+		},
+		{
 			name:    "Grouping",
 			files:   []string{"err.a.123456788.log", "err.a.123456789.log", "err.a.123456787.log", "err.b.123456788.log", "err.a.123456786.log", "err.b.123456789.log"},
 			include: []string{"err.*.log"},
