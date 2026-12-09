@@ -273,3 +273,21 @@ func newTraceIntAttrs(nodeAttrs map[string]any, spanAttrKey string, spanAttrValu
 		ReceivedBatches: traces,
 	}
 }
+
+func TestNumericTagFilterNonIntAttribute(t *testing.T) {
+	minVal, maxVal := int64(-10), int64(10)
+	filter := NewNumericAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", &minVal, &maxVal, false)
+	inverted := NewNumericAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", &minVal, &maxVal, true)
+
+	for _, value := range []any{"not-a-number", 50.5, true} {
+		trace := newTraceIntAttrs(map[string]any{"example": value}, "non_matching", 1000)
+
+		decision, err := filter.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		require.NoError(t, err)
+		assert.Equal(t, samplingpolicy.NotSampled, decision, "value %v", value)
+
+		decision, err = inverted.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		require.NoError(t, err)
+		assert.Equal(t, samplingpolicy.Sampled, decision, "inverted, value %v", value)
+	}
+}

@@ -42,14 +42,14 @@ func (baf *booleanAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 		return invertHasResourceOrSpanWithCondition(
 			batches,
 			func(resource pcommon.Resource) bool {
-				if v, ok := resource.Attributes().Get(baf.key); ok {
+				if v, ok := resource.Attributes().Get(baf.key); ok && v.Type() == pcommon.ValueTypeBool {
 					value := v.Bool()
 					return value != baf.value
 				}
 				return true
 			},
 			func(span ptrace.Span) bool {
-				if v, ok := span.Attributes().Get(baf.key); ok {
+				if v, ok := span.Attributes().Get(baf.key); ok && v.Type() == pcommon.ValueTypeBool {
 					value := v.Bool()
 					return value != baf.value
 				}
@@ -60,14 +60,14 @@ func (baf *booleanAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 	return hasResourceOrSpanWithCondition(
 		batches,
 		func(resource pcommon.Resource) bool {
-			if v, ok := resource.Attributes().Get(baf.key); ok {
+			if v, ok := resource.Attributes().Get(baf.key); ok && v.Type() == pcommon.ValueTypeBool {
 				value := v.Bool()
 				return value == baf.value
 			}
 			return false
 		},
 		func(span ptrace.Span) bool {
-			if v, ok := span.Attributes().Get(baf.key); ok {
+			if v, ok := span.Attributes().Get(baf.key); ok && v.Type() == pcommon.ValueTypeBool {
 				value := v.Bool()
 				return value == baf.value
 			}

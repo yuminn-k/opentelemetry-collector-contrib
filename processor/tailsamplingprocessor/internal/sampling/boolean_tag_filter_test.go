@@ -107,3 +107,20 @@ func newTraceBoolAttrs(nodeAttrs map[string]any, spanAttrKey string, spanAttrVal
 		ReceivedBatches: traces,
 	}
 }
+
+func TestBooleanTagFilterNonBoolAttribute(t *testing.T) {
+	filter := NewBooleanAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", false, false)
+	inverted := NewBooleanAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", false, true)
+
+	for _, value := range []any{"true", int64(1)} {
+		trace := newTraceBoolAttrs(map[string]any{"example": value}, "non_matching", false)
+
+		decision, err := filter.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		assert.NoError(t, err)
+		assert.Equal(t, samplingpolicy.NotSampled, decision, "value %v", value)
+
+		decision, err = inverted.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		assert.NoError(t, err)
+		assert.Equal(t, samplingpolicy.Sampled, decision, "inverted, value %v", value)
+	}
+}

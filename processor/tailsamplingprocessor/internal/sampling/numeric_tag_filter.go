@@ -60,7 +60,7 @@ func (naf *numericAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 		return invertHasResourceOrSpanWithCondition(
 			batches,
 			func(resource pcommon.Resource) bool {
-				if v, ok := resource.Attributes().Get(naf.key); ok {
+				if v, ok := resource.Attributes().Get(naf.key); ok && v.Type() == pcommon.ValueTypeInt {
 					value := v.Int()
 					if value >= minVal && value <= maxVal {
 						return false
@@ -69,7 +69,7 @@ func (naf *numericAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 				return true
 			},
 			func(span ptrace.Span) bool {
-				if v, ok := span.Attributes().Get(naf.key); ok {
+				if v, ok := span.Attributes().Get(naf.key); ok && v.Type() == pcommon.ValueTypeInt {
 					value := v.Int()
 					if value >= minVal && value <= maxVal {
 						return false
@@ -82,7 +82,7 @@ func (naf *numericAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 	return hasResourceOrSpanWithCondition(
 		batches,
 		func(resource pcommon.Resource) bool {
-			if v, ok := resource.Attributes().Get(naf.key); ok {
+			if v, ok := resource.Attributes().Get(naf.key); ok && v.Type() == pcommon.ValueTypeInt {
 				value := v.Int()
 				if value >= minVal && value <= maxVal {
 					return true
@@ -91,7 +91,7 @@ func (naf *numericAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID
 			return false
 		},
 		func(span ptrace.Span) bool {
-			if v, ok := span.Attributes().Get(naf.key); ok {
+			if v, ok := span.Attributes().Get(naf.key); ok && v.Type() == pcommon.ValueTypeInt {
 				value := v.Int()
 				if value >= minVal && value <= maxVal {
 					return true
