@@ -106,7 +106,7 @@ func (saf *stringAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID,
 		return invertHasResourceOrSpanWithCondition(
 			batches,
 			func(resource pcommon.Resource) bool {
-				if v, ok := resource.Attributes().Get(saf.key); ok {
+				if v, ok := resource.Attributes().Get(saf.key); ok && v.Type() == pcommon.ValueTypeStr {
 					if ok := saf.matcher(v.Str()); ok {
 						return false
 					}
@@ -130,7 +130,7 @@ func (saf *stringAttributeFilter) Evaluate(_ context.Context, _ pcommon.TraceID,
 	return hasResourceOrSpanWithCondition(
 		batches,
 		func(resource pcommon.Resource) bool {
-			if v, ok := resource.Attributes().Get(saf.key); ok {
+			if v, ok := resource.Attributes().Get(saf.key); ok && v.Type() == pcommon.ValueTypeStr {
 				if ok := saf.matcher(v.Str()); ok {
 					return true
 				}

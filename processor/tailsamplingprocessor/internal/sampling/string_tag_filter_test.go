@@ -262,3 +262,19 @@ func newTraceStringAttrs(nodeAttrs map[string]any, spanAttrKey, spanAttrValue st
 		ReceivedBatches: traces,
 	}
 }
+
+func TestStringTagFilterNonStringResourceAttribute(t *testing.T) {
+	filter, err := NewStringAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", []string{".*"}, true, 0, false)
+	require.NoError(t, err)
+	inverted, err := NewStringAttributeFilter(componenttest.NewNopTelemetrySettings(), "example", []string{".*"}, true, 0, true)
+	require.NoError(t, err)
+	for _, value := range []any{int64(1), 1.5, true} {
+		trace := newTraceStringAttrs(map[string]any{"example": value}, "", "")
+		decision, err := filter.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		require.NoError(t, err)
+		assert.Equal(t, samplingpolicy.NotSampled, decision, "value %v", value)
+		decision, err = inverted.Evaluate(t.Context(), pcommon.TraceID{1}, trace)
+		require.NoError(t, err)
+		assert.Equal(t, samplingpolicy.Sampled, decision, "inverted, value %v", value)
+	}
+}
