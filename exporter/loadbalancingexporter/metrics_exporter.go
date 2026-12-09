@@ -435,6 +435,7 @@ func cloneMetricWithoutType(rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics,
 	mClone.SetName(m.Name())
 	mClone.SetDescription(m.Description())
 	mClone.SetUnit(m.Unit())
+	m.Metadata().CopyTo(mClone.Metadata())
 
 	return md, mClone
 }

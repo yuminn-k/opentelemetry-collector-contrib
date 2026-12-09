@@ -1330,3 +1330,28 @@ func (e *mockMetricsExporter) ConsumeMetrics(ctx context.Context, md pmetric.Met
 	}
 	return e.ConsumeMetricsFn(ctx, md)
 }
+
+func TestSplitMetricsKeepsMetricMetadata(t *testing.T) {
+	md := pmetric.NewMetrics()
+	m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	m.SetName("m")
+	m.Metadata().PutStr("prometheus.type", "unknown")
+	m.SetEmptyGauge().DataPoints().AppendEmpty().Attributes().PutStr("a", "1")
+
+	for name, split := range map[string]func(pmetric.Metrics) map[string]pmetric.Metrics{
+		"metric":   splitMetricsByMetricName,
+		"streamID": splitMetricsByStreamID,
+		"attributes": func(md pmetric.Metrics) map[string]pmetric.Metrics {
+			return splitMetricsByAttributes(md, []string{"a"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := split(md)
+			require.Len(t, result, 1)
+			for _, out := range result {
+				got := out.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Metadata().AsRaw()
+				assert.Equal(t, map[string]any{"prometheus.type": "unknown"}, got)
+			}
+		})
+	}
+}
