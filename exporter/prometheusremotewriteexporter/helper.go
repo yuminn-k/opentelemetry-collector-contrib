@@ -44,7 +44,7 @@ func batchTimeSeries(tsMap map[string]*prompb.TimeSeries, maxBatchByteSize int, 
 	for _, v := range tsMap {
 		sizeOfSeries := v.Size()
 
-		if sizeOfCurrentBatch+sizeOfSeries >= maxBatchByteSize {
+		if len(tsArray) > 0 && sizeOfCurrentBatch+sizeOfSeries >= maxBatchByteSize {
 			state.nextTimeSeriesBufferSize = max(10, 2*len(tsArray))
 			wrapped := convertTimeseriesToRequest(tsArray)
 			requests = append(requests, wrapped)
@@ -70,7 +70,7 @@ func batchTimeSeries(tsMap map[string]*prompb.TimeSeries, maxBatchByteSize int, 
 	for _, v := range m {
 		sizeOfM := v.Size()
 
-		if sizeOfCurrentBatch+sizeOfM >= maxBatchByteSize {
+		if len(mArray) > 0 && sizeOfCurrentBatch+sizeOfM >= maxBatchByteSize {
 			state.nextMetricMetadataBufferSize = max(10, 2*len(mArray))
 			wrapped := convertMetadataToRequest(mArray)
 			requests = append(requests, wrapped)

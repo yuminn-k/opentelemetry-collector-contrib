@@ -54,6 +54,13 @@ func Test_batchTimeSeriesV2(t *testing.T) {
 			2,
 			false,
 		},
+		{
+			"series_larger_than_batch",
+			tsMap2,
+			10,
+			1,
+			false,
+		},
 	}
 
 	for _, tt := range tests {

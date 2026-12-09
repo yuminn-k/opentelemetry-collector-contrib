@@ -9,6 +9,7 @@ import (
 
 	"github.com/prometheus/prometheus/prompb"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Test_batchTimeSeries checks batchTimeSeries return the correct number of requests
@@ -78,6 +79,19 @@ func Test_batchTimeSeries(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_batchTimeSeriesNoEmptyRequests(t *testing.T) {
+	labels := getPromLabels(label11, value11, label12, value12, label21, value21, label22, value22)
+	ts := getTimeSeries(labels, getSample(floatVal1, msTime1))
+	m := []*prompb.MetricMetadata{{MetricFamilyName: "test_metric", Help: "a help text longer than the batch size"}}
+
+	// Both the series and the metadata entry are larger than the batch size.
+	requests, err := batchTimeSeries(getTimeseriesMap([]*prompb.TimeSeries{ts}), 10, m, newBatchTimeServicesState())
+	require.NoError(t, err)
+	require.Len(t, requests, 2)
+	assert.Len(t, requests[0].Timeseries, 1)
+	assert.Len(t, requests[1].Metadata, 1)
 }
 
 func Test_batchTimeSeriesUpdatesStateForLargeBatches(t *testing.T) {
