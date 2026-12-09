@@ -1724,6 +1724,27 @@ func TestRemoveUnnecessaryPodData_PreservesPodTemplateHashForDeploymentHeuristic
 	assert.Len(t, transformed.Labels, 1)
 }
 
+func TestRemoveUnnecessaryPodData_KeepsIgnoreAnnotation(t *testing.T) {
+	c, _ := newTestClient(t)
+	c.Rules = ExtractionRules{PodName: true}
+	pod := &api_v1.Pod{
+		ObjectMeta: meta_v1.ObjectMeta{
+			Name:      "ignored-pod",
+			Namespace: "ns",
+			UID:       "uid",
+			Annotations: map[string]string{
+				ignoreAnnotation: "true",
+				"other":          "value",
+			},
+		},
+	}
+
+	transformed := removeUnnecessaryPodData(pod, c.Rules)
+
+	assert.Equal(t, map[string]string{ignoreAnnotation: "true"}, transformed.Annotations)
+	assert.True(t, c.podFromAPI(transformed).Ignore)
+}
+
 func TestNamespaceExtractionRules(t *testing.T) {
 	c, _ := newTestClientWithRulesAndFilters(t, Filters{})
 
