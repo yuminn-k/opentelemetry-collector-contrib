@@ -574,6 +574,7 @@ func (prweWAL *prweWAL) readPrompbFromWAL(ctx context.Context, index uint64) (wr
 		}
 		prweWAL.mu.Lock()
 		if prweWAL.wal == nil {
+			prweWAL.mu.Unlock()
 			return nil, errors.New("attempt to read from closed WAL")
 		}
 		prweWAL.telemetry.recordWALReads(ctx)
@@ -586,6 +587,7 @@ func (prweWAL *prweWAL) readPrompbFromWAL(ctx context.Context, index uint64) (wr
 			req := new(prompb.WriteRequest)
 			err = proto.Unmarshal(protoBlob, req)
 			if err != nil {
+				prweWAL.mu.Unlock()
 				return nil, err
 			}
 

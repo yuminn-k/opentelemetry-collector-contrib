@@ -1143,3 +1143,33 @@ func TestWALCountsOnlyRejectedRequests(t *testing.T) {
 	require.NoError(t, pwal.exportThenFrontTruncateWAL(ctx, reqL))
 	assertSendFailed(t, tel, 1, 3)
 }
+
+func TestReadPrompbFromWALReleasesLockOnError(t *testing.T) {
+	newTestWAL := func(t *testing.T) *prweWAL {
+		pwal, err := newWAL(&WALConfig{Directory: t.TempDir()}, exportertest.NewNopSettings(metadata.Type), doNothingExportSink)
+		require.NoError(t, err)
+		require.NoError(t, pwal.retrieveWALIndices())
+		t.Cleanup(func() { assert.NoError(t, pwal.stop()) })
+		return pwal
+	}
+
+	t.Run("undecodable entry", func(t *testing.T) {
+		pwal := newTestWAL(t)
+		require.NoError(t, pwal.wal.Write(1, []byte{0xff, 0xff}))
+
+		_, err := pwal.readPrompbFromWAL(t.Context(), 1)
+		require.Error(t, err)
+		require.True(t, pwal.mu.TryLock(), "the WAL lock must be released after a decode error")
+		pwal.mu.Unlock()
+	})
+
+	t.Run("closed WAL", func(t *testing.T) {
+		pwal := newTestWAL(t)
+		require.NoError(t, pwal.closeWAL())
+
+		_, err := pwal.readPrompbFromWAL(t.Context(), 1)
+		require.Error(t, err)
+		require.True(t, pwal.mu.TryLock(), "the WAL lock must be released when the WAL is closed")
+		pwal.mu.Unlock()
+	})
+}
