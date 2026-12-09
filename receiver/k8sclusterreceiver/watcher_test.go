@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/internal/common/maps"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/experimentalmetricmetadata"
@@ -940,4 +941,25 @@ func setEntityEventsSpecificationFeatureGate(t *testing.T, enabled bool) {
 	t.Cleanup(func() {
 		require.NoError(t, featuregate.GlobalRegistry().Set(entityEventsSpecificationFeatureGateID, previous))
 	})
+}
+
+func TestOnDeleteEmitsEntityDeleteForTombstone(t *testing.T) {
+	client := newFakeClientWithAllResources()
+	pods := createPods(t, client, 1, false)
+
+	logsConsumer := new(consumertest.LogsSink)
+	rw := newResourceWatcher(receivertest.NewNopSettings(metadata.Type), &Config{MetadataCollectionInterval: 2 * time.Hour}, metadata.NewStore())
+	rw.entityLogConsumer = logsConsumer
+	rw.initialSyncDone.Store(true)
+
+	// The informer passes a tombstone when it missed the delete event and finds the object gone on relist.
+	rw.onDelete(cache.DeletedFinalStateUnknown{Key: "test/0", Obj: pods[0]})
+
+	require.Equal(t, 1, logsConsumer.LogRecordCount())
+	lr := logsConsumer.AllLogs()[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	assert.Equal(t, map[string]any{
+		"otel.entity.event.type": "entity_delete",
+		"otel.entity.type":       "k8s.pod",
+		"otel.entity.id":         map[string]any{"k8s.pod.uid": "pod0"},
+	}, lr.Attributes().AsRaw())
 }

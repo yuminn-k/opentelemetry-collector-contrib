@@ -415,6 +415,9 @@ func (rw *resourceWatcher) onDelete(oldObj any) {
 		return
 	}
 
+	if tombstone, ok := oldObj.(cache.DeletedFinalStateUnknown); ok {
+		oldObj = tombstone.Obj
+	}
 	rw.syncMetadataUpdate(rw.objMetadata(oldObj), map[experimentalmetricmetadata.ResourceID]*metadata.KubernetesMetadata{})
 }
 
