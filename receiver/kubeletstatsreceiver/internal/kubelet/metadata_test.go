@@ -383,6 +383,7 @@ func TestSetExtraLabelsForVolumeTypes(t *testing.T) {
 
 // Test happy paths for volume type metadata.
 func TestCpuAndMemoryGetters(t *testing.T) {
+	sidecarRestartPolicy := v1.ContainerRestartPolicyAlways
 	tests := []struct {
 		name                       string
 		metadata                   Metadata
@@ -659,6 +660,61 @@ func TestCpuAndMemoryGetters(t *testing.T) {
 			containerName:              "container-1",
 			wantContainerCPULimit:      1,
 			wantContainerCPURequest:    1,
+			wantContainerMemoryLimit:   1000000000,
+			wantContainerMemoryRequest: 1000000000,
+		},
+		{
+			name: "sidecar container",
+			metadata: NewMetadata([]MetadataLabel{}, &v1.PodList{
+				Items: []v1.Pod{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							UID: "uid-1234",
+						},
+						Spec: v1.PodSpec{
+							InitContainers: []v1.Container{
+								{
+									Name:          "sidecar",
+									RestartPolicy: &sidecarRestartPolicy,
+									Resources: v1.ResourceRequirements{
+										Requests: v1.ResourceList{
+											v1.ResourceCPU:    k8sresource.MustParse("500m"),
+											v1.ResourceMemory: k8sresource.MustParse("1G"),
+										},
+										Limits: v1.ResourceList{
+											v1.ResourceCPU:    k8sresource.MustParse("500m"),
+											v1.ResourceMemory: k8sresource.MustParse("1G"),
+										},
+									},
+								},
+							},
+							Containers: []v1.Container{
+								{
+									Name: "container-1",
+									Resources: v1.ResourceRequirements{
+										Requests: v1.ResourceList{
+											v1.ResourceCPU:    k8sresource.MustParse("1"),
+											v1.ResourceMemory: k8sresource.MustParse("2G"),
+										},
+										Limits: v1.ResourceList{
+											v1.ResourceCPU:    k8sresource.MustParse("1"),
+											v1.ResourceMemory: k8sresource.MustParse("2G"),
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}, NodeInfo{}, nil),
+			podUID:                     "uid-1234",
+			containerName:              "sidecar",
+			wantPodCPULimit:            1.5,
+			wantPodCPURequest:          1.5,
+			wantContainerCPULimit:      0.5,
+			wantContainerCPURequest:    0.5,
+			wantPodMemoryLimit:         3000000000,
+			wantPodMemoryRequest:       3000000000,
 			wantContainerMemoryLimit:   1000000000,
 			wantContainerMemoryRequest: 1000000000,
 		},

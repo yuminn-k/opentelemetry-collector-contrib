@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	conventions "go.opentelemetry.io/otel/semconv/v1.45.0"
@@ -103,8 +104,15 @@ func NewMetadata(labels []MetadataLabel, podsMetadata *v1.PodList, nodeInfo Node
 			allContainersCPURequestsDefined := true
 			allContainersMemoryLimitsDefined := true
 			allContainersMemoryRequestsDefined := true
-			for i := range pod.Spec.Containers {
-				container := pod.Spec.Containers[i]
+			containers := slices.Clone(pod.Spec.Containers)
+			for i := range pod.Spec.InitContainers {
+				// Sidecar containers run next to the app containers, so they count towards the pod resources.
+				if rp := pod.Spec.InitContainers[i].RestartPolicy; rp != nil && *rp == v1.ContainerRestartPolicyAlways {
+					containers = append(containers, pod.Spec.InitContainers[i])
+				}
+			}
+			for i := range containers {
+				container := containers[i]
 				containerResource := getContainerResources(&container.Resources)
 
 				if allContainersCPULimitsDefined && containerResource.cpuLimit == 0 {
