@@ -10,7 +10,7 @@ component: processor/tail_sampling
 note: In `span-ingest` mode, record the sampling policy and tracestate threshold on spans from earlier pending batches, not only on the batch that triggered the decision.
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: [46600]
+issues: [54151]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
