@@ -10,7 +10,7 @@ component: extension/docker_observer
 note: "Give UDP port endpoints a `/udp` ID suffix so a TCP and a UDP port with the same number no longer share one endpoint ID."
 
 # Mandatory: One or more tracking issues related to the change. You can use the PR number here if no issue exists.
-issues: []
+issues: [54166]
 
 # (Optional) One or more lines of additional information to render under the primary note.
 # These lines will be padded with 2 spaces and then inserted directly into the document.
