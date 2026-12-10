@@ -482,9 +482,14 @@ func logSetup() (*zap.Logger, *observer.ObservedLogs) {
 func assertReceiverTraces(t *testing.T, tt *componenttest.Telemetry, id component.ID, accepted, refused int64) {
 	var got metricdata.Metrics
 	var err error
+	// The poller records its own result after handing the segment over, so wait for the value too.
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		got, err = tt.GetMetric("otelcol_receiver_accepted_spans")
-		assert.NoError(c, err)
+		require.NoError(c, err)
+		sum, ok := got.Data.(metricdata.Sum[int64])
+		require.True(c, ok)
+		require.Len(c, sum.DataPoints, 1)
+		assert.Equal(c, accepted, sum.DataPoints[0].Value)
 	}, 5*time.Second, 100*time.Millisecond)
 	metricdatatest.AssertEqual(t,
 		metricdata.Metrics{
@@ -508,7 +513,11 @@ func assertReceiverTraces(t *testing.T, tt *componenttest.Telemetry, id componen
 
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		got, err = tt.GetMetric("otelcol_receiver_refused_spans")
-		assert.NoError(c, err)
+		require.NoError(c, err)
+		sum, ok := got.Data.(metricdata.Sum[int64])
+		require.True(c, ok)
+		require.Len(c, sum.DataPoints, 1)
+		assert.Equal(c, refused, sum.DataPoints[0].Value)
 	}, 5*time.Second, 100*time.Millisecond)
 	metricdatatest.AssertEqual(t,
 		metricdata.Metrics{
