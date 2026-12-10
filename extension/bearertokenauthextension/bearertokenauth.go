@@ -84,7 +84,7 @@ func newBearerTokenAuth(cfg *Config, logger *zap.Logger) *bearerTokenAuth {
 
 	var inlineToken string
 	switch {
-	case len(cfg.Tokens) > 0:
+	case len(cfg.Tokens) > 0 && cfg.Filename == "":
 		tokens := make([]string, len(cfg.Tokens))
 		for i, token := range cfg.Tokens {
 			tokens[i] = string(token)

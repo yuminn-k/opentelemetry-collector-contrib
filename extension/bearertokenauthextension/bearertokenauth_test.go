@@ -726,3 +726,23 @@ func (h *statusRecordingHost) lastEvent() *componentstatus.Event {
 	}
 	return h.events[len(h.events)-1]
 }
+
+func TestBearerTokenFilenameOverridesTokens(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(filename, []byte("filetoken"), 0o600))
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Tokens = []configopaque.String{"ignoredtoken1", "ignoredtoken2"}
+	cfg.Filename = filename
+
+	bauth := newBearerTokenAuth(cfg, zaptest.NewLogger(t))
+	require.NoError(t, bauth.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, bauth.Shutdown(t.Context())) }()
+
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer filetoken"}})
+		assert.NoError(c, err)
+	}, 5*time.Second, 50*time.Millisecond)
+	_, err := bauth.Authenticate(t.Context(), map[string][]string{"authorization": {"Bearer ignoredtoken1"}})
+	assert.Error(t, err)
+}
