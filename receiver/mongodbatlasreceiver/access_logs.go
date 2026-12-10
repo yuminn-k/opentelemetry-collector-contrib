@@ -47,6 +47,7 @@ type accessLogsReceiver struct {
 	cfg           *Config
 	consumer      consumer.Logs
 
+	mu         sync.Mutex // protects record, which is shared by the projects' polling goroutines
 	record     map[string][]*accessLogStorageRecord
 	authResult *bool
 	wg         *sync.WaitGroup
@@ -138,7 +139,9 @@ func (alr *accessLogsReceiver) pollAccessLogs(ctx context.Context, pc *LogsProje
 		return err
 	}
 
+	alr.mu.Lock()
 	alr.loadCheckpoint(ctx, project.ID)
+	alr.mu.Unlock()
 
 	clusters, err := alr.client.GetClusters(ctx, project.ID)
 	if err != nil {
@@ -152,16 +155,14 @@ func (alr *accessLogsReceiver) pollAccessLogs(ctx context.Context, pc *LogsProje
 	}
 	for i := range filteredClusters {
 		cluster := &filteredClusters[i]
-		clusterCheckpoint := alr.getClusterCheckpoint(project.ID, cluster.Name)
-
-		if clusterCheckpoint == nil {
-			clusterCheckpoint = &accessLogStorageRecord{
-				ClusterName:       cluster.Name,
-				NextPollStartTime: st,
-			}
-			alr.setClusterCheckpoint(project.ID, clusterCheckpoint)
+		startTime := st
+		if clusterCheckpoint := alr.getClusterCheckpoint(project.ID, cluster.Name); clusterCheckpoint != nil {
+			startTime = clusterCheckpoint.NextPollStartTime
 		}
-		clusterCheckpoint.NextPollStartTime = alr.pollCluster(ctx, pc, project, cluster, clusterCheckpoint.NextPollStartTime, et)
+		alr.setClusterCheckpoint(project.ID, &accessLogStorageRecord{
+			ClusterName:       cluster.Name,
+			NextPollStartTime: alr.pollCluster(ctx, pc, project, cluster, startTime, et),
+		})
 		if err = alr.checkpoint(ctx, project.ID); err != nil {
 			alr.logger.Warn("error checkpointing", zap.Error(err), zap.String("project", pc.ProjectConfig.Name))
 		}
@@ -367,7 +368,9 @@ func accessLogsCheckpointKey(groupID string) string {
 }
 
 func (alr *accessLogsReceiver) checkpoint(ctx context.Context, groupID string) error {
+	alr.mu.Lock()
 	marshalBytes, err := json.Marshal(alr.record)
+	alr.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("unable to write checkpoint: %w", err)
 	}
@@ -401,6 +404,9 @@ func (alr *accessLogsReceiver) loadCheckpoint(ctx context.Context, groupID strin
 }
 
 func (alr *accessLogsReceiver) getClusterCheckpoint(groupID, clusterName string) *accessLogStorageRecord {
+	alr.mu.Lock()
+	defer alr.mu.Unlock()
+
 	for key, value := range alr.record {
 		if key == groupID {
 			for _, v := range value {
@@ -414,6 +420,9 @@ func (alr *accessLogsReceiver) getClusterCheckpoint(groupID, clusterName string)
 }
 
 func (alr *accessLogsReceiver) setClusterCheckpoint(groupID string, clusterCheckpoint *accessLogStorageRecord) {
+	alr.mu.Lock()
+	defer alr.mu.Unlock()
+
 	groupCheckpoints, ok := alr.record[groupID]
 	if !ok {
 		alr.record[groupID] = []*accessLogStorageRecord{clusterCheckpoint}

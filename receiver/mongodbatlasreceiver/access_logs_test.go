@@ -294,6 +294,34 @@ func TestAccessLogsRetrieval(t *testing.T) {
 	}
 }
 
+func TestAccessLogsMultipleProjects(t *testing.T) {
+	client := &mockAccessLogsClient{}
+	var projects []*LogsProjectConfig
+	for _, name := range []string{"project-a", "project-b"} {
+		projects = append(projects, &LogsProjectConfig{
+			ProjectConfig: ProjectConfig{Name: name},
+			AccessLogs:    &AccessLogsConfig{PollInterval: 10 * time.Millisecond},
+		})
+		client.On("GetProject", mock.Anything, name).Return(&mongodbatlas.Project{ID: name, Name: name}, nil)
+	}
+	client.On("GetClusters", mock.Anything, mock.Anything).Return([]mongodbatlas.Cluster{{
+		Name: testClusterName, ProviderSettings: &mongodbatlas.ProviderSettings{},
+	}}, nil)
+	client.On("GetAccessLogs", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*mongodbatlas.AccessLogs{{
+		LogLine: `{"t":{"$date":"2023-04-26T02:38:56.444+00:00"}}`,
+	}}, nil)
+	sink := &consumertest.LogsSink{}
+	rcvr, err := newAccessLogsReceiver(receivertest.NewNopSettings(metadata.Type), &Config{
+		BackOffConfig: configretry.NewDefaultBackOffConfig(),
+		Logs:          LogConfig{Enabled: true, Projects: projects},
+	}, sink)
+	require.NoError(t, err)
+	rcvr.client = client
+	require.NoError(t, rcvr.Start(t.Context(), componenttest.NewNopHost(), storage.NewNopClient()))
+	require.Eventually(t, func() bool { return sink.LogRecordCount() >= 10 }, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, rcvr.Shutdown(t.Context()))
+}
+
 func TestCheckpointing(t *testing.T) {
 	pc := &LogsProjectConfig{
 		ProjectConfig: ProjectConfig{
