@@ -58,13 +58,14 @@ func newSematextHTTPWriter(logger common.Logger, config *Config, telemetrySettin
 				return e
 			},
 		},
-		telemetrySettings: telemetrySettings,
-		writeURL:          writeURL,
-		payloadMaxLines:   config.MetricsConfig.PayloadMaxLines,
-		payloadMaxBytes:   config.MetricsConfig.PayloadMaxBytes,
-		logger:            logger,
-		hostname:          hostname,
-		token:             string(config.MetricsConfig.AppToken),
+		httpClientSettings: config.ClientConfig,
+		telemetrySettings:  telemetrySettings,
+		writeURL:           writeURL,
+		payloadMaxLines:    config.MetricsConfig.PayloadMaxLines,
+		payloadMaxBytes:    config.MetricsConfig.PayloadMaxBytes,
+		logger:             logger,
+		hostname:           hostname,
+		token:              string(config.MetricsConfig.AppToken),
 	}, nil
 }
 

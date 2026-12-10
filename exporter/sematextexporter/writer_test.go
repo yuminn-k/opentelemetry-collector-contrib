@@ -263,3 +263,30 @@ func TestComposeWriteURLDoesNotPanic(t *testing.T) {
 		assert.NoError(t, err)
 	})
 }
+
+func TestSematextHTTPWriterUsesClientConfig(t *testing.T) {
+	var header http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header = r.Header
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	cfg := NewFactory().CreateDefaultConfig().(*Config)
+	cfg.MetricsConfig.MetricsEndpoint = srv.URL
+	cfg.MetricsConfig.AppToken = "test-token"
+	cfg.ClientConfig.Headers.Set("X-Custom", "value")
+
+	writer, err := newSematextHTTPWriter(common.NoopLogger{}, cfg, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	require.NoError(t, writer.Start(t.Context(), componenttest.NewNopHost()))
+	defer func() { assert.NoError(t, writer.Shutdown(t.Context())) }()
+
+	assert.Equal(t, cfg.ClientConfig.Timeout, writer.httpClient.Timeout)
+
+	batch := writer.NewBatch()
+	require.NoError(t, batch.EnqueuePoint(t.Context(), "m", nil, map[string]any{"f": int64(1)}, time.Unix(1, 0), common.InfluxMetricValueTypeUntyped))
+	require.NoError(t, batch.WriteBatch(t.Context()))
+	assert.Equal(t, "OpenTelemetry -> Sematext", header.Get("User-Agent"))
+	assert.Equal(t, "value", header.Get("X-Custom"))
+}
