@@ -30,16 +30,17 @@ var _ extensioncapabilities.PipelineWatcher = (*healthCheckExtension)(nil)
 
 func (hc *healthCheckExtension) Start(ctx context.Context, host component.Host) error {
 	hc.logger.Info("Starting health_check extension", zap.Any("config", hc.config))
-	ln, err := hc.config.Config.ServerConfig.ToListener(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to bind to address %s: %w", hc.config.Config.ServerConfig.NetAddr.Endpoint, err)
-	}
-
 	mux := http.NewServeMux()
 	mux.Handle(hc.config.Config.Path, hc.baseHandler())
+	var err error
 	hc.server, err = hc.config.Config.ServerConfig.ToServer(ctx, host.GetExtensions(), hc.settings, mux)
 	if err != nil {
 		return err
+	}
+
+	ln, err := hc.config.Config.ServerConfig.ToListener(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to bind to address %s: %w", hc.config.Config.ServerConfig.NetAddr.Endpoint, err)
 	}
 
 	hc.stopCh = make(chan struct{})

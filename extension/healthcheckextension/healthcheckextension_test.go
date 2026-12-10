@@ -398,3 +398,32 @@ func TestHealthCheckExtensionAppliesServerConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestHealthCheckStartErrorReleasesListener(t *testing.T) {
+	endpoint := testutil.GetAvailableLocalAddress(t)
+	serverConfig := confighttp.ServerConfig{
+		NetAddr: confignet.AddrConfig{
+			Transport: confignet.TransportTypeTCP,
+			Endpoint:  endpoint,
+		},
+	}
+	serverConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: component.MustNewID("missing")},
+	})
+	config := Config{
+		Config: healthcheck.Config{
+			LegacyConfig: healthcheck.HTTPLegacyConfig{
+				ServerConfig: serverConfig,
+				Path:         "/",
+			},
+		},
+	}
+
+	hcExt := newServer(config, componenttest.NewNopTelemetrySettings())
+	require.Error(t, hcExt.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, hcExt.Shutdown(t.Context()))
+
+	ln, err := net.Listen("tcp", endpoint)
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
+}
