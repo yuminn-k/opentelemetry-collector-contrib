@@ -39,13 +39,7 @@ func createMetricsReceiver(_ context.Context, settings receiver.Settings, cfg co
 }
 
 func (y *yangReceiver) Start(ctx context.Context, host component.Host) error {
-	// 1. Setup Network Listener
-	listener, err := y.config.ServerConfig.NetAddr.Listen(ctx)
-	if err != nil {
-		return err
-	}
-
-	// 2. Initialize Security Management (Rate Limiting & Allowlist)
+	// 1. Initialize Security Management (Rate Limiting & Allowlist)
 	y.securityManager = internal.NewSecurityManager(
 		y.config.Security.AllowedClients,
 		y.settings.Logger,
@@ -55,7 +49,7 @@ func (y *yangReceiver) Start(ctx context.Context, host component.Host) error {
 		y.config.Security.RateLimiting.CleanupInterval,
 	)
 
-	// 3. Configure gRPC Server with Security Interceptors
+	// 2. Configure gRPC Server with Security Interceptors
 	server, err := y.config.ServerConfig.ToServer(ctx, host.GetExtensions(), y.settings.TelemetrySettings,
 		configgrpc.WithGrpcServerOption(grpc.ChainUnaryInterceptor(y.securityManager.CreateSecurityInterceptor())),
 		configgrpc.WithGrpcServerOption(grpc.ChainStreamInterceptor(y.securityManager.CreateStreamSecurityInterceptor())))
@@ -63,6 +57,12 @@ func (y *yangReceiver) Start(ctx context.Context, host component.Host) error {
 		return err
 	}
 	y.server = server
+
+	// 3. Setup Network Listener
+	listener, err := y.config.ServerConfig.NetAddr.Listen(ctx)
+	if err != nil {
+		return err
+	}
 
 	// 4. Initialize YANG Parsers
 	// Standard Parser for structural analysis
