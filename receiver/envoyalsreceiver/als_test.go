@@ -217,12 +217,13 @@ func TestShutdownWithOpenStream(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- lr.Shutdown(context.Background()) }()
+	go func() { done <- lr.Shutdown(t.Context()) }()
 
 	// The message being consumed is finished first.
 	select {
-	case <-done:
+	case err := <-done:
 		close(release)
+		require.NoError(t, err)
 		require.Fail(t, "Shutdown returned while a message was being consumed")
 	case <-time.After(200 * time.Millisecond):
 	}
