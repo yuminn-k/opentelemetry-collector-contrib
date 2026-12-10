@@ -376,16 +376,19 @@ func convertNHCBAbsoluteBuckets(histogram *histogram.FloatHistogram) ([]uint64, 
 	}
 	valid := true
 	bucketIdx := 0
+	valueIdx := 0
 	for _, span := range histogram.PositiveSpans {
 		bucketIdx += int(span.Offset)
 
-		for i := uint32(0); i < span.Length && bucketIdx < len(bucketCounts) && i < uint32(len(histogram.PositiveBuckets)); i++ {
+		for i := uint32(0); i < span.Length && bucketIdx < len(bucketCounts) && valueIdx < len(histogram.PositiveBuckets); i++ {
+			v := histogram.PositiveBuckets[valueIdx]
+			valueIdx++
 			if bucketIdx >= 0 && bucketIdx < len(bucketCounts) {
-				if math.IsNaN(histogram.PositiveBuckets[i]) || histogram.PositiveBuckets[i] < 0 {
+				if math.IsNaN(v) || v < 0 {
 					valid = false
 				}
 				// This intentionally truncates the float value to an integer (e.g. 5.7 becomes 5).
-				bucketCounts[bucketIdx] = uint64(histogram.PositiveBuckets[i])
+				bucketCounts[bucketIdx] = uint64(v)
 			}
 			bucketIdx++
 		}

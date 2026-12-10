@@ -567,6 +567,30 @@ func TestMetricGroupData_toNHCBDistributionUnitTest(t *testing.T) {
 			},
 		},
 		{
+			name:                "float NHCB with multiple spans",
+			metricName:          "histogram",
+			intervalStartTimeMs: 12,
+			labels:              labels.FromMap(map[string]string{"a": "A"}),
+			floatHistogram: &histogram.FloatHistogram{
+				Schema:          histogram.CustomBucketsSchema,
+				Count:           6.5,
+				Sum:             10,
+				CustomValues:    []float64{1, 2, 3},
+				PositiveSpans:   []histogram.Span{{Offset: 0, Length: 1}, {Offset: 1, Length: 2}},
+				PositiveBuckets: []float64{1.5, 2, 3},
+			},
+			want: func() pmetric.HistogramDataPoint {
+				point := pmetric.NewHistogramDataPoint()
+				point.SetCount(6)
+				point.SetSum(10)
+				point.SetTimestamp(pcommon.Timestamp(12 * time.Millisecond))
+				point.ExplicitBounds().FromRaw([]float64{1, 2, 3})
+				point.BucketCounts().FromRaw([]uint64{1, 0, 2, 3})
+				point.Attributes().PutStr("a", "A")
+				return point
+			},
+		},
+		{
 			name:                "float NHCB without explicit bounds",
 			metricName:          "histogram",
 			intervalStartTimeMs: 12,
