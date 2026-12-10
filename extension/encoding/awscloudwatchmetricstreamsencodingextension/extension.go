@@ -36,8 +36,10 @@ func newExtension(cfg *Config, settings extension.Settings) (*encodingExtension,
 		}, nil
 	case formatOpenTelemetry10:
 		return &encodingExtension{
-			unmarshaler: &formatOpenTelemetry10Unmarshaler{},
-			format:      formatOpenTelemetry10,
+			unmarshaler: &formatOpenTelemetry10Unmarshaler{
+				buildInfo: settings.BuildInfo,
+			},
+			format: formatOpenTelemetry10,
 		}, nil
 	default:
 		// Format will have been validated by Config.Validate,
