@@ -14,9 +14,12 @@ import (
 	promconfig "github.com/prometheus/prometheus/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver/internal/metadata"
@@ -127,4 +130,36 @@ func TestManagerStart(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.expectErr)
 		})
 	}
+}
+
+func TestManagerStartErrorReleasesListener(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := free.Addr().String()
+	require.NoError(t, free.Close())
+
+	serverConfig := confighttp.ServerConfig{
+		NetAddr: confignet.AddrConfig{
+			Transport: confignet.TransportTypeTCP,
+			Endpoint:  addr,
+		},
+	}
+	serverConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: component.MustNewID("missing")},
+	})
+	registry := prometheus.NewRegistry()
+	manager := NewManager(
+		receivertest.NewNopSettings(metadata.Type),
+		&Config{ServerConfig: serverConfig},
+		sharedpromconfig.NewConfig(&promconfig.Config{}),
+		registry,
+		registry,
+	)
+
+	require.Error(t, manager.Start(t.Context(), componenttest.NewNopHost(), nil))
+	require.NoError(t, manager.Shutdown(t.Context()))
+
+	ln, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
 }

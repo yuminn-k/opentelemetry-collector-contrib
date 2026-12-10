@@ -186,13 +186,6 @@ func (m *Manager) Start(ctx context.Context, host component.Host, scrapeManager 
 		o.QueryTimeout,    // 0
 	)
 
-	// Create listener in the same way as the Prometheus web package: https://github.com/prometheus/prometheus/blob/6150e1ca0ede508e56414363cc9062ef522db518/web/web.go#L564-L579
-	listener, err := m.cfg.ServerConfig.ToListener(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to create listener: %w", err)
-	}
-	listener = netutil.LimitListener(listener, o.MaxConnections)
-
 	// Run the API server in the same way as the Prometheus web package: https://github.com/prometheus/prometheus/blob/6150e1ca0ede508e56414363cc9062ef522db518/web/web.go#L582-L630
 	mux := http.NewServeMux()
 	promHandler := promhttp.HandlerFor(o.Gatherer, promhttp.HandlerOpts{Registry: o.Registerer})
@@ -212,10 +205,19 @@ func (m *Manager) Start(ctx context.Context, host component.Host, scrapeManager 
 	spanNameFormatter := otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 		return fmt.Sprintf("%s %s", r.Method, r.URL.Path)
 	})
+	var err error
 	m.server, err = m.cfg.ServerConfig.ToServer(ctx, host.GetExtensions(), m.settings.TelemetrySettings, otelhttp.NewHandler(mux, "", spanNameFormatter))
 	if err != nil {
 		return err
 	}
+
+	// Create listener in the same way as the Prometheus web package: https://github.com/prometheus/prometheus/blob/6150e1ca0ede508e56414363cc9062ef522db518/web/web.go#L564-L579
+	listener, err := m.cfg.ServerConfig.ToListener(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to create listener: %w", err)
+	}
+	listener = netutil.LimitListener(listener, o.MaxConnections)
+
 	webconfig := ""
 
 	m.serverGroup = &errgroup.Group{}
