@@ -332,6 +332,55 @@ func TestCheckpointing(t *testing.T) {
 	require.Equal(t, expectedTime, clusterCheckpoint.NextPollStartTime)
 }
 
+func TestCheckpointRestoredAfterRestart(t *testing.T) {
+	pc := &LogsProjectConfig{
+		ProjectConfig: ProjectConfig{Name: testProjectName},
+		AccessLogs:    &AccessLogsConfig{PollInterval: time.Second},
+	}
+	config := &Config{
+		BackOffConfig: configretry.NewDefaultBackOffConfig(),
+		Logs:          LogConfig{Enabled: true, Projects: []*LogsProjectConfig{pc}},
+	}
+	storageClient := &memoryStorageClient{Client: storage.NewNopClient(), data: map[string][]byte{}}
+
+	// pollOnce polls with a new receiver and returns the start of the requested time range.
+	pollOnce := func() time.Time {
+		rcvr, err := newAccessLogsReceiver(receivertest.NewNopSettings(metadata.Type), config, consumertest.NewNop())
+		require.NoError(t, err)
+		client := testClientBase()
+		var minDate time.Time
+		client.On("GetAccessLogs", mock.Anything, testProjectID, testClusterName, mock.Anything).
+			Run(func(args mock.Arguments) {
+				minDate = args.Get(3).(*internal.GetAccessLogsOptions).MinDate
+			}).
+			Return([]*mongodbatlas.AccessLogs{{
+				LogLine: `{"t":{"$date":"2023-04-26T02:38:56.444+00:00"}}`,
+			}}, nil).Once()
+		rcvr.client = client
+		rcvr.storageClient = storageClient
+		require.NoError(t, rcvr.pollAccessLogs(t.Context(), pc))
+		client.AssertExpectations(t)
+		return minDate
+	}
+
+	pollOnce()
+	require.Equal(t, time.Date(2023, time.April, 26, 2, 38, 56, 544000000, time.UTC), pollOnce().UTC())
+}
+
+type memoryStorageClient struct {
+	storage.Client
+	data map[string][]byte
+}
+
+func (c *memoryStorageClient) Get(_ context.Context, key string) ([]byte, error) {
+	return c.data[key], nil
+}
+
+func (c *memoryStorageClient) Set(_ context.Context, key string, value []byte) error {
+	c.data[key] = value
+	return nil
+}
+
 func testClientBase() *mockAccessLogsClient {
 	ac := &mockAccessLogsClient{}
 	ac.On("GetProject", mock.Anything, mock.Anything).Return(&mongodbatlas.Project{

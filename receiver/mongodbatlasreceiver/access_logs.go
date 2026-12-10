@@ -375,29 +375,28 @@ func (alr *accessLogsReceiver) checkpoint(ctx context.Context, groupID string) e
 }
 
 func (alr *accessLogsReceiver) loadCheckpoint(ctx context.Context, groupID string) {
+	// Once loaded, the record in memory is at least as recent as the stored one.
+	if _, ok := alr.record[groupID]; ok {
+		return
+	}
+	alr.record[groupID] = []*accessLogStorageRecord{}
+
 	cBytes, err := alr.storageClient.Get(ctx, accessLogsCheckpointKey(groupID))
 	if err != nil {
 		alr.logger.Info("unable to load checkpoint from storage client, continuing without a previous checkpoint", zap.Error(err))
-		if _, ok := alr.record[groupID]; !ok {
-			alr.record[groupID] = []*accessLogStorageRecord{}
-		}
 		return
 	}
 
 	if cBytes == nil {
-		if _, ok := alr.record[groupID]; !ok {
-			alr.record[groupID] = []*accessLogStorageRecord{}
-		}
 		return
 	}
 
-	var record []*accessLogStorageRecord
+	var record map[string][]*accessLogStorageRecord
 	if err = json.Unmarshal(cBytes, &record); err != nil {
 		alr.logger.Error("unable to decode stored record for access logs, continuing without a checkpoint", zap.Error(err))
-		if _, ok := alr.record[groupID]; !ok {
-			alr.record[groupID] = []*accessLogStorageRecord{}
-		}
+		return
 	}
+	alr.record[groupID] = record[groupID]
 }
 
 func (alr *accessLogsReceiver) getClusterCheckpoint(groupID, clusterName string) *accessLogStorageRecord {
