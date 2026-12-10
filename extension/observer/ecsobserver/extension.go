@@ -40,6 +40,8 @@ func (e *ecsObserver) Start(_ context.Context, host component.Host) error {
 
 func (e *ecsObserver) Shutdown(_ context.Context) error {
 	e.telemetrySettings.Logger.Info("Stopping ECSDiscovery")
-	e.cancel()
+	if e.cancel != nil {
+		e.cancel()
+	}
 	return nil
 }

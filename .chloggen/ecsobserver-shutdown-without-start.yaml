@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: extension/ecs_observer
+note: Fix panic on shutdown when the extension was never started, for example when another extension fails to start.
+issues: []
+subtext:
+change_logs: []

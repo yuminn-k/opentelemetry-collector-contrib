@@ -51,6 +51,11 @@ func TestExtensionStartStop(t *testing.T) {
 		require.NoError(t, ext.Shutdown(t.Context()))
 	})
 
+	t.Run("shutdown without start", func(t *testing.T) {
+		ext := createTestExt(ecsmock.NewCluster(), "testdata/ut_ext_shutdown.actual.yaml")
+		require.NoError(t, ext.Shutdown(t.Context()))
+	})
+
 	t.Run("critical error", func(t *testing.T) {
 		c := ecsmock.NewClusterWithName("different than default config")
 		f := newTestTaskFetcher(t, c, c)
