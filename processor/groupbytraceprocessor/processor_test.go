@@ -2261,3 +2261,35 @@ func TestSubtrace_ReleasesAreCoalesced(t *testing.T) {
 	assert.Less(t, ticks.Load(), int64(numCalls),
 		"the subtrace should have been woken fewer times than it holds calls")
 }
+
+func TestFewerTracesThanWorkers(t *testing.T) {
+	traces := simpleTraces()
+	received := make(chan struct{}, 1)
+	config := Config{
+		WaitDuration: time.Nanosecond,
+		NumTraces:    1,
+		NumWorkers:   2,
+		EmitStrategy: EmitStrategyTrace,
+	}
+	next := &mockProcessor{
+		onTraces: func(context.Context, ptrace.Traces) error {
+			received <- struct{}{}
+			return nil
+		},
+	}
+
+	p := newGroupByTraceProcessor(processortest.NewNopSettings(metadata.Type), next, config)
+	p.st = newMemoryStorage(p.telemetryBuilder)
+	ctx := t.Context()
+	require.NoError(t, p.Start(ctx, componenttest.NewNopHost()))
+	defer func() {
+		assert.NoError(t, p.Shutdown(ctx))
+	}()
+
+	require.NoError(t, p.ConsumeTraces(ctx, traces))
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("trace was not released")
+	}
+}

@@ -131,7 +131,7 @@ func newEventMachine(logger *zap.Logger, bufferSize, numWorkers, numTraces int, 
 	for i := range em.workers {
 		em.workers[i] = &eventMachineWorker{
 			machine: em,
-			buffer:  newRingBuffer(numTraces / numWorkers),
+			buffer:  newRingBuffer(max(1, numTraces/numWorkers)),
 			events:  make(chan event, bufferSize/numWorkers),
 		}
 	}
