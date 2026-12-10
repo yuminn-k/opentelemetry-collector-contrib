@@ -214,6 +214,10 @@ func (d *dockerObserver) endpointForPort(portObj network.Port, c *ctypes.Inspect
 	} else {
 		id = observer.EndpointID(fmt.Sprintf("%s:%d", c.ID, port))
 	}
+	// TCP IDs stay as they were; other protocols get a suffix so 53/tcp and 53/udp don't share an ID.
+	if proto != "tcp" {
+		id += observer.EndpointID("/" + proto)
+	}
 
 	imageRef, err := dcommon.ParseImageName(c.Config.Image)
 	if err != nil {

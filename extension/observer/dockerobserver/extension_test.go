@@ -510,3 +510,18 @@ func TestContainerNetworkAddress_Sorting(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectEndpointsSamePortDifferentProtocols(t *testing.T) {
+	ext, err := newObserver(zap.NewNop(), NewFactory().CreateDefaultConfig().(*Config))
+	require.NoError(t, err)
+
+	c := containerJSON(t)
+	c.Config.ExposedPorts = network.PortSet{
+		network.MustParsePort("53/tcp"): {},
+		network.MustParsePort("53/udp"): {},
+	}
+
+	endpoints := ext.(*dockerObserver).containerEndpoints(&c)
+	require.Len(t, endpoints, 2)
+	assert.NotEqual(t, endpoints[0].ID, endpoints[1].ID)
+}
