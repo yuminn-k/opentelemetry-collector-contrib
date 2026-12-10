@@ -6,6 +6,7 @@ package httpforwarderextension
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -423,4 +424,24 @@ func getParsedURL(t *testing.T, rawURL string) *url.URL {
 	url, err := url.Parse(rawURL)
 	require.NoError(t, err)
 	return url
+}
+
+func TestExtensionStartErrorReleasesListener(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	endpoint := l.Addr().String()
+	require.NoError(t, l.Close())
+
+	cfg := createDefaultConfig().(*Config)
+	cfg.Ingress.NetAddr.Endpoint = endpoint
+	cfg.Egress.Endpoint = "https://localhost:9090"
+	cfg.Egress.TLS.CAFile = "/non/existent"
+	hf, err := newHTTPForwarder(cfg, componenttest.NewNopTelemetrySettings())
+	require.NoError(t, err)
+	require.ErrorContains(t, hf.Start(t.Context(), componenttest.NewNopHost()), "failed to create HTTP Client")
+	require.NoError(t, hf.Shutdown(t.Context()))
+
+	l, err = net.Listen("tcp", endpoint)
+	require.NoError(t, err)
+	require.NoError(t, l.Close())
 }
