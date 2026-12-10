@@ -50,7 +50,7 @@ func NewProbabilisticSampler(settings component.TelemetrySettings, hashSalt stri
 		// ProbabilityToThreshold accepts [MinSamplingProbability, 1].
 		// Anything outside collapses to the nearest extreme: ratios at
 		// or above 1 always sample, ratios below MinSamplingProbability
-		// (including 0 and negatives) never sample.
+		// (including 0, negatives and NaN) never sample.
 		if ratio >= 1 {
 			otelThreshold = sampling.AlwaysSampleThreshold
 		} else {
@@ -188,6 +188,10 @@ func scanOTelTracestate(td ptrace.Traces) tracestateScan {
 
 // calculateThreshold converts a ratio into a value between 0 and MaxUint64
 func calculateThreshold(ratio float64) uint64 {
+	// big.NewFloat panics on NaN; treat it like a ratio of 0.
+	if math.IsNaN(ratio) {
+		return 0
+	}
 	// Use big.Float and big.Int to calculate threshold because directly convert
 	// math.MaxUint64 to float64 will cause digits/bits to be cut off if the converted value
 	// doesn't fit into bits that are used to store digits for float64 in Golang

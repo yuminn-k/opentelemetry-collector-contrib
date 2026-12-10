@@ -5,6 +5,7 @@ package sampling
 
 import (
 	"encoding/binary"
+	"math"
 	"math/rand/v2"
 	"testing"
 
@@ -370,4 +371,11 @@ func genRandomTraceIDs(num int) (ids []pcommon.TraceID) {
 		ids = append(ids, pcommon.TraceID(traceID))
 	}
 	return ids
+}
+
+func TestProbabilisticSamplingNaNPercentage(t *testing.T) {
+	sampler := NewProbabilisticSampler(componenttest.NewNopTelemetrySettings(), "", math.NaN())
+	decision, err := sampler.Evaluate(t.Context(), pcommon.TraceID{1, 2, 3}, newTraceStringAttrs(nil, "example", "value"))
+	require.NoError(t, err)
+	assert.Equal(t, samplingpolicy.NotSampled, decision)
 }
