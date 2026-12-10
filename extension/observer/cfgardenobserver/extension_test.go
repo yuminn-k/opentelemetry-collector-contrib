@@ -11,6 +11,7 @@ import (
 	"github.com/cloudfoundry/go-cfclient/v3/resource"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
+	"go.uber.org/goleak"
 	"go.uber.org/zap"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/observer"
@@ -242,4 +243,26 @@ func TestContainerLabels(t *testing.T) {
 	require.True(t, ok)
 
 	require.Equal(t, expected, obs.containerLabels(info, app))
+}
+
+type noContainersGarden struct{ garden.Client }
+
+func (noContainersGarden) Containers(garden.Properties) ([]garden.Container, error) { return nil, nil }
+
+type nopNotify struct{}
+
+func (nopNotify) ID() observer.NotifyID        { return "nop" }
+func (nopNotify) OnAdd([]observer.Endpoint)    {}
+func (nopNotify) OnRemove([]observer.Endpoint) {}
+func (nopNotify) OnChange([]observer.Endpoint) {}
+
+func TestShutdownStopsListAndWatch(t *testing.T) {
+	ext, err := newObserver(createDefaultConfig().(*Config), zap.NewNop())
+	require.NoError(t, err)
+	obs := ext.(*cfGardenObserver)
+	obs.garden = noContainersGarden{}
+
+	obs.ListAndWatch(nopNotify{})
+	require.NoError(t, ext.Shutdown(t.Context()))
+	goleak.VerifyNone(t)
 }

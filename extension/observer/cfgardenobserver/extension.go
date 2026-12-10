@@ -154,6 +154,7 @@ func (g *cfGardenObserver) Start(_ context.Context, _ component.Host) error {
 }
 
 func (g *cfGardenObserver) Shutdown(_ context.Context) error {
+	g.StopListAndWatch()
 	close(g.doneChan)
 	return nil
 }
