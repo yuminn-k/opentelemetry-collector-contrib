@@ -696,18 +696,21 @@ func accumulateExponentialHistogramValues(prev, current, dest pmetric.Exponentia
 	// Filter buckets that fall below the new zero threshold
 	additionalZeroCount := uint64(0)
 
-	// Filter positive buckets from previous histogram
+	// Filter buckets from previous histogram. Negative buckets use the same
+	// index layout on absolute values, so the same filter applies.
 	if newZeroThreshold > prev.ZeroThreshold() {
-		var filteredZeroCount uint64
-		pPosOff, pPosCounts, filteredZeroCount = filterBucketsForZeroThreshold(pPosOff, pPosCounts, targetScale, newZeroThreshold)
-		additionalZeroCount += filteredZeroCount
+		var posZeroCount, negZeroCount uint64
+		pPosOff, pPosCounts, posZeroCount = filterBucketsForZeroThreshold(pPosOff, pPosCounts, targetScale, newZeroThreshold)
+		pNegOff, pNegCounts, negZeroCount = filterBucketsForZeroThreshold(pNegOff, pNegCounts, targetScale, newZeroThreshold)
+		additionalZeroCount += posZeroCount + negZeroCount
 	}
 
-	// Filter positive buckets from current histogram
+	// Filter buckets from current histogram
 	if newZeroThreshold > current.ZeroThreshold() {
-		var filteredZeroCount uint64
-		cPosOff, cPosCounts, filteredZeroCount = filterBucketsForZeroThreshold(cPosOff, cPosCounts, targetScale, newZeroThreshold)
-		additionalZeroCount += filteredZeroCount
+		var posZeroCount, negZeroCount uint64
+		cPosOff, cPosCounts, posZeroCount = filterBucketsForZeroThreshold(cPosOff, cPosCounts, targetScale, newZeroThreshold)
+		cNegOff, cNegCounts, negZeroCount = filterBucketsForZeroThreshold(cNegOff, cNegCounts, targetScale, newZeroThreshold)
+		additionalZeroCount += posZeroCount + negZeroCount
 	}
 
 	// Merge the remaining buckets

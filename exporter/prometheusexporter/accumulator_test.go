@@ -1117,6 +1117,32 @@ func TestAccumulateExponentialHistogramZeroThresholds(t *testing.T) {
 		// Sum
 		require.InDelta(t, 15.0, dp.Sum(), 1e-12)
 	})
+
+	t.Run("FilterNegativeBuckets", func(t *testing.T) {
+		startTs := time.Now().Add(-6 * time.Second)
+		ts1 := time.Now().Add(-5 * time.Second)
+		ts2 := time.Now().Add(-4 * time.Second)
+
+		rm := pmetric.NewResourceMetrics()
+		ilm := rm.ScopeMetrics().AppendEmpty()
+		ilm.Scope().SetName("test")
+
+		// Negative buckets 0 and 1 hold values in [-2, -1) and [-4, -2); bucket 0 is within the threshold 2.
+		appendDeltaNativeWithZeroThreshold(startTs, ts1, 0, 0, nil, 0, []uint64{1, 1}, 0, 2, -5.0, 0, ilm.Metrics())
+		m2 := appendDeltaNativeWithZeroThreshold(ts1, ts2, 0, 0, nil, 0, nil, 0, 0, 0, 2, ilm.Metrics())
+
+		a := newAccumulator(zap.NewNop(), 1*time.Hour).(*lastValueAccumulator)
+		require.Equal(t, 2, a.Accumulate(rm))
+
+		sig := timeseriesSignature(ilm.Scope().Name(), ilm.Scope().Version(), ilm.SchemaUrl(), ilm.Scope().Attributes(), ilm.Metrics().At(0), m2.ExponentialHistogram().DataPoints().At(0).Attributes(), pcommon.NewMap())
+		got, ok := a.registeredMetrics.Load(sig)
+		require.True(t, ok)
+		dp := got.(*accumulatedValue).value.ExponentialHistogram().DataPoints().At(0)
+
+		require.Equal(t, uint64(1), dp.ZeroCount())
+		require.Equal(t, int32(1), dp.Negative().Offset())
+		require.Equal(t, []uint64{1}, dp.Negative().BucketCounts().AsRaw())
+	})
 }
 
 func TestTimeseriesSignatureNotMutating(t *testing.T) {
