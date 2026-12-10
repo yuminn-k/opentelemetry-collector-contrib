@@ -182,6 +182,7 @@ func (r *unifiedLoggingReceiver) runLogCommand(ctx context.Context, archivePath 
 	// second. Skip everything up to and including the cursor since it was already emitted
 	live := archivePath == ""
 	since := r.lastTimestamp
+	skipping := false
 	// Skip the header line in text-based formats (default, syslog, compact)
 	isTextFormat := r.config.Format == "default" || r.config.Format == "syslog" || r.config.Format == "compact"
 	for scanner.Scan() {
@@ -210,7 +211,11 @@ func (r *unifiedLoggingReceiver) runLogCommand(ctx context.Context, archivePath 
 			}
 
 			entry := r.parseLogLine(line)
-			if live && !entry.timestamp.IsZero() && !entry.timestamp.After(since) {
+			// In text formats, a line without a timestamp continues the record above it
+			if !entry.timestamp.IsZero() || !isTextFormat {
+				skipping = live && !entry.timestamp.IsZero() && !entry.timestamp.After(since)
+			}
+			if skipping {
 				continue
 			}
 

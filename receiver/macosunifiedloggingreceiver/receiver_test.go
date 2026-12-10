@@ -670,6 +670,62 @@ func TestRunLogCommandLiveModeDoesNotReemitRecords(t *testing.T) {
 	require.Equal(t, 2, sink.LogRecordCount(), "records must be emitted exactly once across polls")
 }
 
+func TestRunLogCommandLiveModeDoesNotReemitMultilineRecords(t *testing.T) {
+	tests := []struct {
+		format string
+		first  string
+		second string
+	}{
+		{
+			format: "default",
+			first:  "2024-01-01 12:00:00.000000-0700 0x1 Default 0x0 1 0 app: first",
+			second: "2024-01-01 12:00:00.500000-0700 0x1 Default 0x0 1 0 app: second",
+		},
+		{
+			format: "syslog",
+			first:  "2024-01-01 12:00:00.000000-0700  localhost app[1]: first",
+			second: "2024-01-01 12:00:00.500000-0700  localhost app[1]: second",
+		},
+		{
+			format: "compact",
+			first:  "2024-01-01 12:00:00.000 Df app[1:1] first",
+			second: "2024-01-01 12:00:00.500 Df app[1:1] second",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.format, func(t *testing.T) {
+			setupFakeLogBinary(t)
+			header := "Timestamp"
+			firstPoll := []string{header, tt.first, "first continued"}
+			t.Setenv("FAKE_LOG_OUTPUT_PATH", writeFakeLogOutput(t, firstPoll...))
+
+			sink := &consumertest.LogsSink{}
+			receiver := newUnifiedLoggingReceiver(&Config{Format: tt.format}, zap.NewNop(), sink)
+
+			count, err := receiver.runLogCommand(t.Context(), "")
+			require.NoError(t, err)
+			require.Equal(t, 2, count)
+
+			count, err = receiver.runLogCommand(t.Context(), "")
+			require.NoError(t, err)
+			require.Equal(t, 0, count, "continuation lines of an emitted record must not be emitted again")
+
+			// The lines of a new record are still emitted when the window also holds an old one
+			t.Setenv("FAKE_LOG_OUTPUT_PATH", writeFakeLogOutput(t, append(firstPoll, tt.second, "second continued")...))
+			count, err = receiver.runLogCommand(t.Context(), "")
+			require.NoError(t, err)
+			require.Equal(t, 2, count)
+
+			var bodies []string
+			for _, ld := range sink.AllLogs() {
+				bodies = append(bodies, ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Str())
+			}
+			require.Equal(t, []string{tt.first, "first continued", tt.second, "second continued"}, bodies)
+		})
+	}
+}
+
 func TestRunLogCommandLiveModeStartsFromLastEmittedRecord(t *testing.T) {
 	setupFakeLogBinary(t)
 	outputPath := writeFakeLogOutput(t,
