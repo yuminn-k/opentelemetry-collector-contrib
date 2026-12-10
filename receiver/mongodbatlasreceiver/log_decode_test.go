@@ -4,10 +4,13 @@
 package mongodbatlasreceiver
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -666,4 +669,41 @@ func TestDecodeAuditNotGzip(t *testing.T) {
 	entries, err := decodeAuditJSON(zaptest.NewLogger(t), bytes.NewBuffer([]byte("Not compressed log")))
 	require.ErrorContains(t, err, "gzip: invalid header")
 	require.Nil(t, entries)
+}
+
+func TestDecodeLongLine(t *testing.T) {
+	long := strings.Repeat("a", bufio.MaxScanTokenSize)
+	gzipped := func(lines string) io.Reader {
+		b := &bytes.Buffer{}
+		w := gzip.NewWriter(b)
+		_, err := w.Write([]byte(lines))
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+		return b
+	}
+
+	t.Run("json", func(t *testing.T) {
+		entries, err := decodeLogs(zaptest.NewLogger(t), "5.0", gzipped(`{"msg":"`+long+`"}`+"\n"+`{"msg":"next"}`+"\n"))
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		require.Equal(t, long, entries[0].Message)
+		require.Equal(t, "next", entries[1].Message)
+	})
+
+	t.Run("console", func(t *testing.T) {
+		prefix := "2022-09-11T18:53:14.675+0000 I  NETWORK  [conn1] "
+		entries, err := decodeLogs(zaptest.NewLogger(t), "4.2", gzipped(prefix+long+"\n"+prefix+"next\n"))
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		require.Equal(t, long, entries[0].Message)
+		require.Equal(t, "next", entries[1].Message)
+	})
+
+	t.Run("audit", func(t *testing.T) {
+		entries, err := decodeAuditJSON(zaptest.NewLogger(t), gzipped(`{"atype":"`+long+`"}`+"\n"+`{"atype":"next"}`+"\n"))
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		require.Equal(t, long, entries[0].Type)
+		require.Equal(t, "next", entries[1].Type)
+	})
 }

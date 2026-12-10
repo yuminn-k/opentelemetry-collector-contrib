@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"math"
 	"regexp"
 
 	"go.uber.org/zap"
@@ -26,6 +27,14 @@ func decodeLogs(logger *zap.Logger, clusterMajorVersion string, r io.Reader) ([]
 	}
 }
 
+// newLineScanner returns a line scanner without the default 64 KiB line limit.
+// A line over the limit stops the scan, and the caller then drops the whole batch.
+func newLineScanner(r io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, math.MaxInt)
+	return scanner
+}
+
 func decodeJSON(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
 	// Pass this into a gzip reader for decoding
 	gzipReader, err := gzip.NewReader(r)
@@ -33,7 +42,7 @@ func decodeJSON(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
 		return nil, err
 	}
 
-	scanner := bufio.NewScanner(gzipReader)
+	scanner := newLineScanner(gzipReader)
 	var entries []model.LogEntry
 	for {
 		if !scanner.Scan() {
@@ -62,7 +71,7 @@ func decode4_2(logger *zap.Logger, r io.Reader) ([]model.LogEntry, error) {
 		return nil, err
 	}
 
-	scanner := bufio.NewScanner(gzipReader)
+	scanner := newLineScanner(gzipReader)
 	var entries []model.LogEntry
 	for {
 		if !scanner.Scan() {
@@ -99,7 +108,7 @@ func decodeAuditJSON(logger *zap.Logger, r io.Reader) ([]model.AuditLog, error) 
 		return nil, err
 	}
 
-	scanner := bufio.NewScanner(gzipReader)
+	scanner := newLineScanner(gzipReader)
 	var entries []model.AuditLog
 	for {
 		if !scanner.Scan() {
