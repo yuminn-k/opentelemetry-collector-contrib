@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/extension/xextension/storage"
 	"go.uber.org/multierr"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/adapter"
@@ -21,6 +22,8 @@ type combinedLogsReceiver struct {
 	accessLogs *accessLogsReceiver
 	storageID  *component.ID
 	id         component.ID
+
+	storageClient storage.Client
 }
 
 // Starts up the combined MongoDB Atlas Logs and Alert Receiver
@@ -31,6 +34,7 @@ func (c *combinedLogsReceiver) Start(ctx context.Context, host component.Host) e
 	if err != nil {
 		return fmt.Errorf("failed to get storage client: %w", err)
 	}
+	c.storageClient = storageClient
 
 	if c.alerts != nil {
 		if err := c.alerts.Start(ctx, host, storageClient); err != nil {
@@ -85,6 +89,10 @@ func (c *combinedLogsReceiver) Shutdown(ctx context.Context) error {
 		if err := c.accessLogs.Shutdown(ctx); err != nil {
 			errs = multierr.Append(errs, err)
 		}
+	}
+
+	if c.storageClient != nil {
+		errs = multierr.Append(errs, c.storageClient.Close(ctx))
 	}
 
 	return errs
