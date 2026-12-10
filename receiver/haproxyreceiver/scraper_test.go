@@ -6,12 +6,15 @@ package haproxyreceiver
 import (
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetricassert"
@@ -141,4 +144,59 @@ func listenUnix(tb testing.TB) (net.Listener, string) {
 	require.NoError(tb, err)
 	tb.Cleanup(func() { assert.NoError(tb, l.Close()) })
 	return l, l.Addr().String()
+}
+
+func Test_scraper_httpStatus(t *testing.T) {
+	stats, err := os.ReadFile(filepath.Join("testdata", "30252_stats.txt"))
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		wantErr string
+	}{
+		{
+			name:   "ok",
+			status: http.StatusOK,
+			body:   string(stats),
+		},
+		{
+			// An error page can be valid CSV, so reading it does not fail.
+			name:    "unauthorized",
+			status:  http.StatusUnauthorized,
+			body:    "<html><body><h1>401 Unauthorized</h1>\nYou need a valid user and password to access this content.\n</body></html>\n",
+			wantErr: "received 401 status code",
+		},
+		{
+			name:    "unavailable",
+			status:  http.StatusServiceUnavailable,
+			body:    "<html><body><h1>503 Service Unavailable</h1>\nNo server is available to handle this request.\n</body></html>\n",
+			wantErr: "received 503 status code",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, err := w.Write([]byte(tt.body))
+				assert.NoError(t, err)
+			}))
+			defer srv.Close()
+
+			cfg := newDefaultConfig().(*Config)
+			cfg.ClientConfig.Endpoint = srv.URL + "/stats"
+			s := newScraper(cfg, receivertest.NewNopSettings(metadata.Type))
+			require.NoError(t, s.start(t.Context(), componenttest.NewNopHost()))
+			defer s.httpClient.CloseIdleConnections()
+
+			m, err := s.scrape(t.Context())
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Positive(t, m.MetricCount())
+		})
+	}
 }

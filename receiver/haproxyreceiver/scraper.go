@@ -45,6 +45,9 @@ func (s *haproxyScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 			return pmetric.NewMetrics(), err
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return pmetric.NewMetrics(), fmt.Errorf("expected 200 but received %d status code", resp.StatusCode)
+		}
 		buf, err := io.ReadAll(resp.Body)
 		if err != nil {
 			return pmetric.NewMetrics(), err
