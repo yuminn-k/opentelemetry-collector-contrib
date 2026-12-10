@@ -4,6 +4,7 @@
 package envoyalsreceiver // import "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/envoyalsreceiver"
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configgrpc"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -175,6 +177,62 @@ func TestLogs(t *testing.T) {
 				return false
 			}, 5*time.Second, 100*time.Millisecond)
 		})
+	}
+}
+
+func TestShutdownWithOpenStream(t *testing.T) {
+	config := &Config{
+		ServerConfig: configgrpc.ServerConfig{
+			NetAddr: confignet.AddrConfig{
+				Endpoint:  testutil.GetAvailableLocalAddress(t),
+				Transport: confignet.TransportTypeTCP,
+			},
+		},
+	}
+	consuming := make(chan struct{})
+	release := make(chan struct{})
+	next, err := consumer.NewLogs(func(context.Context, plog.Logs) error {
+		close(consuming)
+		<-release
+		return nil
+	})
+	require.NoError(t, err)
+
+	lr, err := newALSReceiver(config, next, receivertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+	require.NoError(t, lr.Start(t.Context(), componenttest.NewNopHost()))
+
+	conn, err := grpc.NewClient(config.ServerConfig.NetAddr.Endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer conn.Close()
+
+	// Like Envoy, send a message and leave the stream open.
+	client, err := alsv3.NewAccessLogServiceClient(conn).StreamAccessLogs(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, client.Send(&alsv3.StreamAccessLogsMessage{}))
+	select {
+	case <-consuming:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "message not received")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- lr.Shutdown(context.Background()) }()
+
+	// The message being consumed is finished first.
+	select {
+	case <-done:
+		close(release)
+		require.Fail(t, "Shutdown returned while a message was being consumed")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Shutdown blocked on an open stream")
 	}
 }
 

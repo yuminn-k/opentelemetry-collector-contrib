@@ -11,6 +11,7 @@ import (
 	alsv3 "github.com/envoyproxy/go-control-plane/envoy/service/accesslog/v3"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componentstatus"
+	"go.opentelemetry.io/collector/config/configgrpc"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receiverhelper"
@@ -31,7 +32,8 @@ type alsReceiver struct {
 
 func (r *alsReceiver) Start(ctx context.Context, host component.Host) error {
 	var err error
-	r.serverGRPC, err = r.conf.ServerConfig.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings)
+	r.serverGRPC, err = r.conf.ServerConfig.ToServer(ctx, host.GetExtensions(), r.settings.TelemetrySettings,
+		configgrpc.WithGrpcServerOption(grpc.WaitForHandlers(true)))
 	if err != nil {
 		return fmt.Errorf("failed create grpc server error: %w", err)
 	}
@@ -63,7 +65,8 @@ func (r *alsReceiver) startGRPCServer(ctx context.Context, host component.Host) 
 
 func (r *alsReceiver) Shutdown(_ context.Context) error {
 	if r.serverGRPC != nil {
-		r.serverGRPC.GracefulStop()
+		// GracefulStop would wait for Envoy to close its long-lived access log stream.
+		r.serverGRPC.Stop()
 	}
 
 	return nil
