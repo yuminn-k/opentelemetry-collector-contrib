@@ -5,7 +5,10 @@ package collectdreceiver
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
 	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -194,6 +198,41 @@ func TestCollectDServer(t *testing.T) {
 			mds := sink.AllMetrics()
 			require.Len(t, mds, 1)
 			assertMetricsAreEqual(t, tt.WantData, mds)
+		})
+	}
+}
+
+func TestServeHTTPConsumerError(t *testing.T) {
+	tests := []struct {
+		name         string
+		err          error
+		responseCode int
+	}{
+		{
+			name:         "retryable",
+			err:          errors.New("consumer error"),
+			responseCode: http.StatusServiceUnavailable,
+		},
+		{
+			name:         "permanent",
+			err:          consumererror.NewPermanent(errors.New("consumer error")),
+			responseCode: http.StatusBadRequest,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := createDefaultConfig().(*Config)
+			cfg.ServerConfig.NetAddr.Endpoint = "localhost:0"
+			r, err := newCollectdReceiver(zap.NewNop(), cfg, "", consumertest.NewErr(tt.err), receivertest.NewNopSettings(metadata.Type))
+			require.NoError(t, err)
+			require.NoError(t, r.Start(t.Context(), componenttest.NewNopHost()))
+			t.Cleanup(func() {
+				require.NoError(t, r.Shutdown(t.Context()))
+			})
+
+			w := httptest.NewRecorder()
+			r.(*collectdReceiver).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("[]")))
+			assert.Equal(t, tt.responseCode, w.Code)
 		})
 	}
 }
