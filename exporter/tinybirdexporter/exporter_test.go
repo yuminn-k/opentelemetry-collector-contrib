@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/consumer/consumererror"
+	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -936,6 +939,67 @@ func TestExportBuffers(t *testing.T) {
 
 			// Verify that the correct number of requests were made
 			assert.Equal(t, tt.want.numberRequests, requestCount, tt.name)
+		})
+	}
+}
+
+func TestMetricsRetryOnlyFailedTypes(t *testing.T) {
+	tests := []struct {
+		name          string
+		sumStatuses   []int
+		wantSum       int
+		gaugeStatuses []int
+		wantGauge     int
+	}{
+		{
+			name:          "delivered type is not sent again",
+			sumStatuses:   []int{http.StatusOK},
+			wantSum:       1,
+			gaugeStatuses: []int{http.StatusInternalServerError, http.StatusOK},
+			wantGauge:     2,
+		},
+		{
+			name:          "rejected type does not stop the retry of another type",
+			sumStatuses:   []int{http.StatusBadRequest},
+			wantSum:       1,
+			gaugeStatuses: []int{http.StatusInternalServerError, http.StatusOK},
+			wantGauge:     2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statuses := map[string][]int{"sum": tt.sumStatuses, "gauge": tt.gaugeStatuses}
+			requests := map[string]int{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name := r.URL.Query().Get("name")
+				status := http.StatusOK
+				if requests[name] < len(statuses[name]) {
+					status = statuses[name][requests[name]]
+				}
+				requests[name]++
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+
+			cfg := createDefaultConfig().(*Config)
+			cfg.ClientConfig.Endpoint = server.URL
+			cfg.Token = "test-token"
+			cfg.QueueConfig = configoptional.None[exporterhelper.QueueBatchConfig]()
+			cfg.RetryConfig.InitialInterval = time.Millisecond
+
+			exp, err := createMetricsExporter(t.Context(), exportertest.NewNopSettings(metadata.Type), cfg)
+			require.NoError(t, err)
+			require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+			defer func() { require.NoError(t, exp.Shutdown(t.Context())) }()
+
+			md := pmetric.NewMetrics()
+			metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+			metrics.AppendEmpty().SetEmptySum().DataPoints().AppendEmpty().SetIntValue(1)
+			metrics.AppendEmpty().SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(2)
+
+			_ = exp.ConsumeMetrics(t.Context(), md)
+			assert.Equal(t, tt.wantSum, requests["sum"], "sum requests")
+			assert.Equal(t, tt.wantGauge, requests["gauge"], "gauge requests")
 		})
 	}
 }

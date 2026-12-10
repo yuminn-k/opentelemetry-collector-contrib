@@ -92,11 +92,55 @@ func (e *tinybirdExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) 
 		return consumererror.NewPermanent(err)
 	}
 
-	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsSum.Datasource, sumEncoder.Buffers()))
-	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsGauge.Datasource, gaugeEncoder.Buffers()))
-	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsHistogram.Datasource, histogramEncoder.Buffers()))
-	err = errors.Join(err, e.exportBuffers(ctx, e.config.Metrics.MetricsExponentialHistogram.Datasource, exponentialHistogramEncoder.Buffers()))
-	return err
+	// Each metric type is sent in its own requests, so some types can fail while others are delivered.
+	var retryableErrs, permanentErrs error
+	retryTypes := map[pmetric.MetricType]bool{}
+	for _, export := range []struct {
+		metricType pmetric.MetricType
+		datasource string
+		encoder    *internal.ChunkedEncoder
+	}{
+		{pmetric.MetricTypeSum, e.config.Metrics.MetricsSum.Datasource, sumEncoder},
+		{pmetric.MetricTypeGauge, e.config.Metrics.MetricsGauge.Datasource, gaugeEncoder},
+		{pmetric.MetricTypeHistogram, e.config.Metrics.MetricsHistogram.Datasource, histogramEncoder},
+		{pmetric.MetricTypeExponentialHistogram, e.config.Metrics.MetricsExponentialHistogram.Datasource, exponentialHistogramEncoder},
+	} {
+		err := e.exportBuffers(ctx, export.datasource, export.encoder.Buffers())
+		switch {
+		case err == nil:
+		case consumererror.IsPermanent(err):
+			permanentErrs = errors.Join(permanentErrs, err)
+		default:
+			retryableErrs = errors.Join(retryableErrs, err)
+			retryTypes[export.metricType] = true
+		}
+	}
+
+	if retryableErrs == nil {
+		return permanentErrs
+	}
+	if permanentErrs != nil {
+		// Returning this error too would make the whole error permanent and stop the retry.
+		e.logger.Error("Dropping metrics that cannot be retried", zap.Error(permanentErrs))
+	}
+	// Retry only the metric types that failed, so the delivered ones are not sent twice.
+	return consumererror.NewMetrics(retryableErrs, filterMetricTypes(md, retryTypes))
+}
+
+// filterMetricTypes returns a copy of md with only the given metric types.
+func filterMetricTypes(md pmetric.Metrics, types map[pmetric.MetricType]bool) pmetric.Metrics {
+	filtered := pmetric.NewMetrics()
+	md.CopyTo(filtered)
+	filtered.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
+		rm.ScopeMetrics().RemoveIf(func(sm pmetric.ScopeMetrics) bool {
+			sm.Metrics().RemoveIf(func(m pmetric.Metric) bool {
+				return !types[m.Type()]
+			})
+			return sm.Metrics().Len() == 0
+		})
+		return rm.ScopeMetrics().Len() == 0
+	})
+	return filtered
 }
 
 func (e *tinybirdExporter) pushLogs(ctx context.Context, ld plog.Logs) error {
