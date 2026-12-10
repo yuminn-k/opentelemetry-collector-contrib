@@ -6,6 +6,7 @@ package skywalkingreceiver
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"testing"
@@ -15,8 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"google.golang.org/grpc"
@@ -244,4 +247,38 @@ func mockGrpcTraceSegment(sequence int) *agent.SegmentObject {
 			},
 		},
 	}
+}
+
+func TestStartErrorReleasesHTTPListener(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := free.Addr().String()
+	require.NoError(t, free.Close())
+	_, portStr, err := net.SplitHostPort(addr)
+	require.NoError(t, err)
+	port, err := strconv.Atoi(portStr)
+	require.NoError(t, err)
+	httpServerConfig := confighttp.NewDefaultServerConfig()
+	httpServerConfig.NetAddr = confignet.AddrConfig{
+		Transport: confignet.TransportTypeTCP,
+		Endpoint:  addr,
+	}
+	httpServerConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: component.MustNewID("missing")},
+	})
+	config := &configuration{
+		CollectorHTTPPort:     port,
+		CollectorHTTPSettings: httpServerConfig,
+	}
+
+	set := receivertest.NewNopSettings(metadata.Type)
+	set.ID = skywalkingReceiver
+	sr := newSkywalkingReceiver(config, set)
+	require.NoError(t, sr.registerTraceConsumer(consumertest.NewNop()))
+	require.Error(t, sr.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, sr.Shutdown(t.Context()))
+
+	ln, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
 }

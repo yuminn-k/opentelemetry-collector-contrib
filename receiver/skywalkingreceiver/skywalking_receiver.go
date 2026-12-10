@@ -132,17 +132,18 @@ func (sr *swReceiver) startCollector(host component.Host) error {
 	ctx := context.Background()
 
 	if sr.collectorHTTPEnabled() {
+		nr := http.NewServeMux()
+		nr.HandleFunc("POST /v3/segments", sr.traceReceiver.HTTPHandler)
+		var cerr error
+		sr.collectorServer, cerr = sr.config.CollectorHTTPSettings.ToServer(ctx, host.GetExtensions(), sr.settings.TelemetrySettings, nr)
+		if cerr != nil {
+			return cerr
+		}
+
 		cln, cerr := sr.config.CollectorHTTPSettings.ToListener(ctx)
 		if cerr != nil {
 			return fmt.Errorf("failed to bind to Collector address %q: %w",
 				sr.config.CollectorHTTPSettings.NetAddr.Endpoint, cerr)
-		}
-
-		nr := http.NewServeMux()
-		nr.HandleFunc("POST /v3/segments", sr.traceReceiver.HTTPHandler)
-		sr.collectorServer, cerr = sr.config.CollectorHTTPSettings.ToServer(ctx, host.GetExtensions(), sr.settings.TelemetrySettings, nr)
-		if cerr != nil {
-			return cerr
 		}
 
 		sr.goroutines.Go(func() {
