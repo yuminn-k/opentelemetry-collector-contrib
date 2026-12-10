@@ -66,6 +66,10 @@ func (s *consumerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, err
 			matchedGrpIDs = append(matchedGrpIDs, g.Group)
 		}
 	}
+	// Lag returns every group when it is given none.
+	if len(matchedGrpIDs) == 0 {
+		return pmetric.NewMetrics(), nil
+	}
 
 	dgls, err := adm.Lag(ctx, matchedGrpIDs...)
 	if err != nil {

@@ -359,6 +359,43 @@ func TestConsumerScraperFranz_ScrapeNoEmittedDataPointsForUncommitted(t *testing
 	require.NoError(t, err)
 }
 
+func TestConsumerScraperFranz_NoMatchingGroups(t *testing.T) {
+	const (
+		topic = "topic-a"
+		group = "other-group"
+	)
+
+	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, topic))
+	cl, err := kgo.NewClient(kgo.SeedBrokers(cluster.ListenAddrs()...))
+	require.NoError(t, err)
+	t.Cleanup(cl.Close)
+
+	adm := kadm.NewClient(cl)
+	var offsets kadm.Offsets
+	offsets.AddOffset(topic, 0, 0, -1)
+	_, err = adm.CommitOffsets(t.Context(), group, offsets)
+	require.NoError(t, err)
+
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+		TopicMatch:           ".*",
+		GroupMatch:           "^my-group$",
+	}
+	s, err := createConsumerScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, md.DataPointCount())
+
+	// Clean up the group so the kfake goroutine exits smoothly.
+	_, err = adm.DeleteGroups(t.Context(), group)
+	require.NoError(t, err)
+}
+
 func TestConsumerScraperFranz_ScrapeUnreachable(t *testing.T) {
 	cluster, clientCfg := kafkatest.NewCluster(t, kfake.SeedTopics(1, "topic-a"))
 	cfg := Config{
