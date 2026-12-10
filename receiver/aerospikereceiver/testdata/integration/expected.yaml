@@ -262,6 +262,32 @@ resourceMetrics:
                         stringValue: primary
                     - key: result
                       value:
+                        stringValue: complete
+                    - key: type
+                      value:
+                        stringValue: ops_background
+                  startTimeUnixNano: "1687249906301031000"
+                  timeUnixNano: "1687249907414652000"
+                - asInt: "0"
+                  attributes:
+                    - key: index
+                      value:
+                        stringValue: primary
+                    - key: result
+                      value:
+                        stringValue: error
+                    - key: type
+                      value:
+                        stringValue: ops_background
+                  startTimeUnixNano: "1687249906301031000"
+                  timeUnixNano: "1687249907414652000"
+                - asInt: "0"
+                  attributes:
+                    - key: index
+                      value:
+                        stringValue: primary
+                    - key: result
+                      value:
                         stringValue: abort
                     - key: type
                       value:
@@ -419,6 +445,32 @@ resourceMetrics:
                     - key: result
                       value:
                         stringValue: abort
+                    - key: type
+                      value:
+                        stringValue: ops_background
+                  startTimeUnixNano: "1687249906301031000"
+                  timeUnixNano: "1687249907414652000"
+                - asInt: "0"
+                  attributes:
+                    - key: index
+                      value:
+                        stringValue: secondary
+                    - key: result
+                      value:
+                        stringValue: complete
+                    - key: type
+                      value:
+                        stringValue: ops_background
+                  startTimeUnixNano: "1687249906301031000"
+                  timeUnixNano: "1687249907414652000"
+                - asInt: "0"
+                  attributes:
+                    - key: index
+                      value:
+                        stringValue: secondary
+                    - key: result
+                      value:
+                        stringValue: error
                     - key: type
                       value:
                         stringValue: ops_background

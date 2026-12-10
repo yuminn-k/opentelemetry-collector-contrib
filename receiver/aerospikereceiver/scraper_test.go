@@ -173,3 +173,38 @@ func TestScrape_CollectClusterMetrics(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, receiverConnErr.client, "client should be set to nil because of connection error")
 }
+
+func TestScrape_BackgroundOpsQueries(t *testing.T) {
+	for prefix, index := range map[string]metadata.AttributeIndexType{
+		"pi": metadata.AttributeIndexTypePrimary,
+		"si": metadata.AttributeIndexTypeSecondary,
+	} {
+		for _, result := range []metadata.AttributeQueryResult{
+			metadata.AttributeQueryResultAbort, metadata.AttributeQueryResultComplete, metadata.AttributeQueryResultError,
+		} {
+			stat := prefix + "_query_ops_bg_" + result.String()
+			t.Run(stat, func(t *testing.T) {
+				client := mocks.NewAerospike(t)
+				client.On("Info").Return(clusterInfo{})
+				client.On("NamespaceInfo").Return(namespaceInfo{"node": {"test": {stat: "3"}}})
+				r := &aerospikeReceiver{
+					client: client,
+					mb:     metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type)),
+					logger: zap.NewNop().Sugar(),
+				}
+
+				actual, err := r.scrape(t.Context())
+				require.NoError(t, err)
+
+				expected := metadata.NewMetricsBuilder(metadata.NewDefaultMetricsBuilderConfig(), receivertest.NewNopSettings(metadata.Type))
+				require.NoError(t, expected.RecordAerospikeNamespaceQueryCountDataPoint(0, "3", metadata.AttributeQueryTypeOpsBackground, index, result))
+				rb := expected.NewResourceBuilder()
+				rb.SetAerospikeNamespace("test")
+				rb.SetAerospikeNodeName("node")
+				expectedMetrics := expected.Emit(metadata.WithResource(rb.Emit()))
+				require.NoError(t, pmetrictest.CompareMetrics(expectedMetrics, actual,
+					pmetrictest.IgnoreStartTimestamp(), pmetrictest.IgnoreTimestamp()))
+			})
+		}
+	}
+}
