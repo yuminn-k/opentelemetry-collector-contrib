@@ -5,6 +5,7 @@ package nsxtreceiver // import "github.com/open-telemetry/opentelemetry-collecto
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/collector/scraper/scrapererror"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/golden"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatatest/pmetrictest"
@@ -64,6 +66,58 @@ func TestScrape(t *testing.T) {
 		pmetrictest.IgnoreMetricDataPointsOrder(),
 	)
 	require.NoError(t, err)
+}
+
+func TestScrapePartialErrors(t *testing.T) {
+	errNodeStatus := errors.New("node status failed")
+	errInterfaces := errors.New("interfaces failed")
+	errInterfaceStatus := errors.New("interface status failed")
+
+	mockClient := newMockClient(t)
+	mockClient.On("ClusterNodes", mock.Anything).Return(loadTestClusterNodes())
+	mockClient.On("TransportNodes", mock.Anything).Return(loadTestTransportNodes())
+
+	mockClient.On("NodeStatus", mock.Anything, transportNode1, transportClass).Return(nil, errNodeStatus)
+	mockClient.On("NodeStatus", mock.Anything, transportNode2, transportClass).Return(loadTestNodeStatus(t, transportNode2, transportClass))
+	mockClient.On("NodeStatus", mock.Anything, managerNode1, managerClass).Return(loadTestNodeStatus(t, managerNode1, managerClass))
+
+	mockClient.On("Interfaces", mock.Anything, transportNode1, transportClass).Return(loadTestNodeInterfaces(t, transportNode1, transportClass))
+	mockClient.On("Interfaces", mock.Anything, transportNode2, transportClass).Return(nil, errInterfaces)
+	mockClient.On("Interfaces", mock.Anything, managerNode1, managerClass).Return(loadTestNodeInterfaces(t, managerNode1, managerClass))
+
+	mockClient.On("InterfaceStatus", mock.Anything, transportNode1, transportNodeNic1, transportClass).Return(loadInterfaceStats(t, transportNode1, transportNodeNic1, transportClass))
+	mockClient.On("InterfaceStatus", mock.Anything, transportNode1, transportNodeNic2, transportClass).Return(loadInterfaceStats(t, transportNode1, transportNodeNic2, transportClass))
+	// The client returns non-nil stats along with the error when the response is not valid JSON.
+	mockClient.On("InterfaceStatus", mock.Anything, managerNode1, managerNodeNic1, managerClass).Return(&dm.NetworkInterfaceStats{}, errInterfaceStatus)
+	mockClient.On("InterfaceStatus", mock.Anything, managerNode1, managerNodeNic2, managerClass).Return(loadInterfaceStats(t, managerNode1, managerNodeNic2, managerClass))
+
+	scraper := newScraper(
+		&Config{
+			MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+		},
+		receivertest.NewNopSettings(metadata.Type),
+	)
+	scraper.client = mockClient
+
+	metrics, err := scraper.scrape(t.Context())
+	require.True(t, scrapererror.IsPartialScrapeError(err))
+	require.ErrorContains(t, err, errNodeStatus.Error())
+	require.ErrorContains(t, err, errInterfaces.Error())
+	require.ErrorContains(t, err, errInterfaceStatus.Error())
+
+	var got []string
+	for _, rm := range metrics.ResourceMetrics().All() {
+		nodeID, _ := rm.Resource().Attributes().Get("nsxt.node.id")
+		deviceID, _ := rm.Resource().Attributes().Get("device.id")
+		got = append(got, nodeID.Str()+"/"+deviceID.Str())
+	}
+	require.ElementsMatch(t, []string{
+		transportNode1 + "/" + transportNodeNic1,
+		transportNode1 + "/" + transportNodeNic2,
+		transportNode2 + "/",
+		managerNode1 + "/" + managerNodeNic2,
+		managerNode1 + "/",
+	}, got)
 }
 
 func TestScrapeTransportNodeErrors(t *testing.T) {

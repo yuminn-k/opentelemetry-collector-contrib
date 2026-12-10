@@ -55,13 +55,25 @@ const (
 
 func (s *nsxtScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	r, err := s.retrieve(ctx)
-	if err != nil {
+	if err != nil && !scrapererror.IsPartialScrapeError(err) {
 		return pmetric.NewMetrics(), err
 	}
 
 	colTime := pcommon.NewTimestampFromTime(time.Now())
 	s.process(r, colTime)
-	return s.mb.Emit(), nil
+	return s.mb.Emit(), err
+}
+
+// scrapeErrors collects errors from concurrent requests.
+type scrapeErrors struct {
+	mu   sync.Mutex
+	errs scrapererror.ScrapeErrors
+}
+
+func (e *scrapeErrors) addPartial(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.errs.AddPartial(1, err)
 }
 
 type nodeInfo struct {
@@ -78,7 +90,7 @@ type interfaceInformation struct {
 
 func (s *nsxtScraper) retrieve(ctx context.Context) ([]*nodeInfo, error) {
 	var r []*nodeInfo
-	errs := &scrapererror.ScrapeErrors{}
+	errs := &scrapeErrors{}
 
 	tNodes, err := s.client.TransportNodes(ctx)
 	if err != nil {
@@ -123,7 +135,7 @@ func (s *nsxtScraper) retrieve(ctx context.Context) ([]*nodeInfo, error) {
 
 	wg.Wait()
 
-	return r, errs.Combine()
+	return r, errs.errs.Combine()
 }
 
 func (s *nsxtScraper) retrieveInterfaces(
@@ -132,12 +144,12 @@ func (s *nsxtScraper) retrieveInterfaces(
 	nodeInfo *nodeInfo,
 	nodeClass nodeClass,
 	wg *sync.WaitGroup,
-	errs *scrapererror.ScrapeErrors,
+	errs *scrapeErrors,
 ) {
 	defer wg.Done()
 	interfaces, err := s.client.Interfaces(ctx, nodeProps.ID, nodeClass)
 	if err != nil {
-		errs.AddPartial(1, err)
+		errs.addPartial(err)
 		return
 	}
 	nodeInfo.interfaces = []interfaceInformation{}
@@ -147,7 +159,8 @@ func (s *nsxtScraper) retrieveInterfaces(
 		}
 		stats, err := s.client.InterfaceStatus(ctx, nodeProps.ID, i.InterfaceId, nodeClass)
 		if err != nil {
-			errs.AddPartial(1, err)
+			errs.addPartial(err)
+			continue
 		}
 		interfaceInfo.stats = stats
 		nodeInfo.interfaces = append(nodeInfo.interfaces, interfaceInfo)
@@ -160,12 +173,12 @@ func (s *nsxtScraper) retrieveNodeStats(
 	nodeInfo *nodeInfo,
 	nodeClass nodeClass,
 	wg *sync.WaitGroup,
-	errs *scrapererror.ScrapeErrors,
+	errs *scrapeErrors,
 ) {
 	defer wg.Done()
 	ns, err := s.client.NodeStatus(ctx, nodeProps.ID, nodeClass)
 	if err != nil {
-		errs.AddPartial(1, err)
+		errs.addPartial(err)
 		return
 	}
 	nodeInfo.stats = ns
