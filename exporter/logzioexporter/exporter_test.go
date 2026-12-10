@@ -15,9 +15,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/confighttp"
+	"go.opentelemetry.io/collector/config/configoptional"
+	"go.opentelemetry.io/collector/confmap"
+	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -310,4 +314,59 @@ func TestMergeMapEntries(tester *testing.T) {
 	slice.AppendEmpty().SetEmptyMap().PutInt("instance_a", 1)
 	mergedMap := mergeMapEntries(firstMap, secondMap)
 	assert.Equal(tester, expectedMap.AsRaw(), mergedMap.AsRaw())
+}
+
+// urlRecorder is a client authenticator that records the request URLs and answers every request with 200.
+type urlRecorder struct {
+	component.StartFunc
+	component.ShutdownFunc
+	urls []string
+}
+
+func (r *urlRecorder) RoundTripper(http.RoundTripper) (http.RoundTripper, error) {
+	return r, nil
+}
+
+func (r *urlRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.urls = append(r.urls, req.URL.String())
+	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+}
+
+type extensionsHost map[component.ID]component.Component
+
+func (h extensionsHost) GetExtensions() map[component.ID]component.Component {
+	return h
+}
+
+// The collector passes the same config to both signals when one exporter is used in a traces and a logs pipeline.
+func TestTracesAndLogsShareConfig(t *testing.T) {
+	recorder := &urlRecorder{}
+	host := extensionsHost{component.MustNewID("recorder"): recorder}
+
+	factory := NewFactory()
+	cfg := factory.CreateDefaultConfig().(*Config)
+	require.NoError(t, confmap.NewFromStringMap(map[string]any{
+		"region":        "eu",
+		"account_token": "token",
+		"auth":          map[string]any{"authenticator": "recorder"},
+	}).Unmarshal(cfg))
+	cfg.QueueSettings = configoptional.None[exporterhelper.QueueBatchConfig]()
+
+	params := exportertest.NewNopSettings(metadata.Type)
+	traces, err := factory.CreateTraces(t.Context(), params, cfg)
+	require.NoError(t, err)
+	logs, err := factory.CreateLogs(t.Context(), params, cfg)
+	require.NoError(t, err)
+
+	require.NoError(t, traces.Start(t.Context(), host))
+	require.NoError(t, logs.Start(t.Context(), host))
+	require.NoError(t, traces.ConsumeTraces(t.Context(), newTestTraces()))
+	require.NoError(t, logs.ConsumeLogs(t.Context(), generateLogsOneEmptyTimestamp()))
+	require.NoError(t, traces.Shutdown(t.Context()))
+	require.NoError(t, logs.Shutdown(t.Context()))
+
+	assert.Equal(t, []string{
+		"https://otlp-listener-eu.logz.io/v1/traces",
+		"https://otlp-listener-eu.logz.io/v1/logs",
+	}, recorder.urls)
 }

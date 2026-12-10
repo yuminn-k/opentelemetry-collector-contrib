@@ -76,11 +76,13 @@ func generateEndpoint(cfg *Config, dataType string) (string, error) {
 }
 
 func createTracesExporter(_ context.Context, params exporter.Settings, cfg component.Config) (exporter.Traces, error) {
-	exporterConfig := cfg.(*Config)
-	return newLogzioTracesExporter(exporterConfig, params)
+	// Copy the config, it is shared between signals and each signal sets its own endpoint.
+	exporterConfig := *cfg.(*Config)
+	return newLogzioTracesExporter(&exporterConfig, params)
 }
 
 func createLogsExporter(_ context.Context, params exporter.Settings, cfg component.Config) (exporter.Logs, error) {
-	exporterConfig := cfg.(*Config)
-	return newLogzioLogsExporter(exporterConfig, params)
+	// Copy the config, it is shared between signals and each signal sets its own endpoint.
+	exporterConfig := *cfg.(*Config)
+	return newLogzioLogsExporter(&exporterConfig, params)
 }
