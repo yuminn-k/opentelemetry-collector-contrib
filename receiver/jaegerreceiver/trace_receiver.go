@@ -357,17 +357,18 @@ func (jr *jReceiver) HandleThriftHTTPBatch(w http.ResponseWriter, r *http.Reques
 func (jr *jReceiver) startCollector(ctx context.Context, host component.Host) error {
 	if jr.config.ThriftHTTP.HasValue() {
 		httpConfig := jr.config.ThriftHTTP.Get()
+		nr := http.NewServeMux()
+		nr.HandleFunc("POST /api/traces", jr.HandleThriftHTTPBatch)
+		var err error
+		jr.collectorServer, err = httpConfig.ToServer(ctx, host.GetExtensions(), jr.settings.TelemetrySettings, nr)
+		if err != nil {
+			return err
+		}
+
 		cln, err := httpConfig.ToListener(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to bind to Collector address %q: %w",
 				httpConfig.NetAddr.Endpoint, err)
-		}
-
-		nr := http.NewServeMux()
-		nr.HandleFunc("POST /api/traces", jr.HandleThriftHTTPBatch)
-		jr.collectorServer, err = httpConfig.ToServer(ctx, host.GetExtensions(), jr.settings.TelemetrySettings, nr)
-		if err != nil {
-			return err
 		}
 
 		jr.settings.Logger.Info(

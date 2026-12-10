@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/config/configauth"
 	"go.opentelemetry.io/collector/config/configgrpc"
 	"go.opentelemetry.io/collector/config/confighttp"
 	"go.opentelemetry.io/collector/config/confignet"
@@ -460,4 +461,28 @@ func sendToCollector(endpoint string, batch *jaegerthrift.Batch) error {
 		return fmt.Errorf("failed to upload traces; HTTP status code: %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func TestStartErrorReleasesThriftHTTPListener(t *testing.T) {
+	addr := testutil.GetAvailableLocalAddress(t)
+	thriftHTTPServerConfig := confighttp.NewDefaultServerConfig()
+	thriftHTTPServerConfig.NetAddr = confignet.AddrConfig{
+		Endpoint:  addr,
+		Transport: confignet.TransportTypeTCP,
+	}
+	thriftHTTPServerConfig.Auth = configoptional.Some(confighttp.AuthConfig{
+		Config: configauth.Config{AuthenticatorID: component.MustNewID("missing")},
+	})
+	config := Protocols{
+		ThriftHTTP: configoptional.Some(thriftHTTPServerConfig),
+	}
+
+	jr, err := newJaegerReceiver(jaegerReceiver, config, consumertest.NewNop(), receivertest.NewNopSettings(metadata.Type))
+	require.NoError(t, err)
+	require.Error(t, jr.Start(t.Context(), componenttest.NewNopHost()))
+	require.NoError(t, jr.Shutdown(t.Context()))
+
+	ln, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
 }
