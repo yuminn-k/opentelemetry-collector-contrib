@@ -228,6 +228,24 @@ func TestSquashing(t *testing.T) {
 				"sumo.logic.schema": pcommon.NewValueStr("processor"),
 			},
 		},
+		{
+			name: "single attribute",
+			input: map[string]pcommon.Value{
+				"a": pcommon.NewValueStr("A"),
+			},
+			expected: map[string]pcommon.Value{
+				"a": pcommon.NewValueStr("A"),
+			},
+		},
+		{
+			name: "single nested attribute",
+			input: map[string]pcommon.Value{
+				"k8s.pod.name": pcommon.NewValueStr("A"),
+			},
+			expected: map[string]pcommon.Value{
+				"k8s.pod.name": pcommon.NewValueStr("A"),
+			},
+		},
 	}
 
 	for _, testCase := range testCases {

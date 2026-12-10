@@ -222,17 +222,13 @@ func (proc *nestingProcessor) shouldTranslateKey(k string) bool {
 // Squashes maps that have single values, eg. map {"a": {"b": {"c": "C", "d": "D"}}}}
 // gets squashes into {"a.b": {"c": "C", "d": "D"}}}
 func (proc *nestingProcessor) squash(attributes pcommon.Map) pcommon.Map {
-	newMap := pcommon.NewValueMap()
-	attributes.CopyTo(newMap.Map())
-	key := proc.squashAttribute(newMap)
-
-	if key != "" {
-		retMap := pcommon.NewMap()
-		newMap.Map().CopyTo(retMap.PutEmptyMap(key))
-		return retMap
+	newMap := pcommon.NewMap()
+	// The attributes themselves must stay a map, so squash only their values.
+	for k, v := range attributes.All() {
+		keySuffix := proc.squashAttribute(v)
+		v.CopyTo(newMap.PutEmpty(proc.squashKey(k, keySuffix)))
 	}
-
-	return newMap.Map()
+	return newMap
 }
 
 // A function that squashes keys in a value.
