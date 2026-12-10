@@ -114,6 +114,7 @@ func headerAttributeKey(header string) string {
 func splitJSONObjects(data string) []string {
 	var result []string
 	decoder := json.NewDecoder(bytes.NewReader([]byte(data)))
+	var end int64
 
 	for {
 		var obj json.RawMessage
@@ -123,11 +124,17 @@ func splitJSONObjects(data string) []string {
 			break
 		}
 		result = append(result, string(obj))
+		end = decoder.InputOffset()
 	}
 
 	// If no valid JSON objects were found, return the original data
 	if len(result) == 0 {
 		return []string{data}
+	}
+
+	// Keep whatever follows the last valid JSON object
+	if rest := strings.TrimSpace(data[end:]); rest != "" {
+		result = append(result, rest)
 	}
 
 	return result

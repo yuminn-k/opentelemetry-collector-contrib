@@ -560,3 +560,38 @@ func processLogRecords(logs plog.Logs, fn func(lr plog.LogRecord)) {
 		}
 	}
 }
+
+func TestSplitJSONObjectsKeepsInvalidRemainder(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		expected []string
+	}{
+		{
+			name:     "invalid data between objects",
+			body:     `{"a":1} oops {"b":2}`,
+			expected: []string{`{"a":1}`, `oops {"b":2}`},
+		},
+		{
+			name:     "truncated last object",
+			body:     `{"a":1}{"b":`,
+			expected: []string{`{"a":1}`, `{"b":`},
+		},
+		{
+			name:     "unescaped newline in a string",
+			body:     "{\"a\":1}\n{\"b\":\"you\nknow\"}\n{\"c\":3}\n",
+			expected: []string{`{"a":1}`, "{\"b\":\"you\nknow\"}\n{\"c\":3}"},
+		},
+		{
+			name:     "trailing whitespace",
+			body:     "{\"a\":1}\n{\"b\":2}\r\n ",
+			expected: []string{`{"a":1}`, `{"b":2}`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.expected, splitJSONObjects(tt.body))
+		})
+	}
+}
