@@ -201,6 +201,38 @@ func TestBrokerScraperFranz_EmptyClusterID(t *testing.T) {
 	require.False(t, ok, "kafka.cluster.id must be omitted when the broker reports an empty cluster id")
 }
 
+func TestBrokerScraperFranz_UnlimitedRetention(t *testing.T) {
+	_, clientCfg := kafkatest.NewCluster(t,
+		kfake.NumBrokers(1),
+		kfake.BrokerConfigs(map[string]string{
+			logRetentionHours: "-1",
+		}),
+	)
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+	}
+	cfg.MetricsBuilderConfig.Metrics.KafkaBrokerLogRetentionPeriod.Enabled = true
+
+	s, err := createBrokerScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+
+	ms := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	var sawRetention bool
+	for i := 0; i < ms.Len(); i++ {
+		if ms.At(i).Name() == "kafka.broker.log_retention_period" {
+			sawRetention = true
+			require.Equal(t, int64(-1), ms.At(i).Gauge().DataPoints().At(0).IntValue())
+		}
+	}
+	require.True(t, sawRetention, "kafka.broker.log_retention_period not emitted")
+}
+
 func TestBrokerScraperFranz_ScrapePartialError_UnparseableRetention(t *testing.T) {
 	const numBrokers = 2
 	_, clientCfg := kafkatest.NewCluster(t,

@@ -137,8 +137,11 @@ func (s *topicScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error)
 					case retentionMs:
 						if s.config.MetricsBuilderConfig.Metrics.KafkaTopicLogRetentionPeriod.Enabled {
 							if v, err := strconv.Atoi(kv.MaybeValue()); err == nil {
-								// seconds = ms / 1000
-								s.mb.RecordKafkaTopicLogRetentionPeriodDataPoint(now, int64(v/1000), topic)
+								// seconds = ms / 1000; -1 means no time limit and is reported as is
+								if v > 0 {
+									v /= 1000
+								}
+								s.mb.RecordKafkaTopicLogRetentionPeriodDataPoint(now, int64(v), topic)
 							} else {
 								scrapeErrs.AddPartial(1, fmt.Errorf("topic %s: parse %s=%q: %w", topic, retentionMs, kv.MaybeValue(), err))
 							}

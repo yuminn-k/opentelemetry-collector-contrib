@@ -107,7 +107,11 @@ func (s *brokerScraperFranz) scrape(ctx context.Context) (pmetric.Metrics, error
 				scrapeErrs.AddPartial(1, fmt.Errorf("broker %s: cannot parse %s=%q: %w", bidStr, logRetentionHours, raw, convErr))
 				continue
 			}
-			sec := int64(hrs) * 3600
+			sec := int64(hrs)
+			// -1 means no time limit and is reported as is
+			if sec > 0 {
+				sec *= 3600
+			}
 			s.mb.RecordKafkaBrokerLogRetentionPeriodDataPoint(now, sec, bidStr)
 		}
 	}

@@ -181,6 +181,35 @@ func TestTopicScraperFranz_ScrapeMetricValues(t *testing.T) {
 	}
 }
 
+func TestTopicScraperFranz_UnlimitedRetention(t *testing.T) {
+	cluster, clientCfg := kafkatest.NewCluster(t)
+	require.NoError(t, cluster.CreateTopic("topic-a", 1, map[string]string{retentionMs: "-1"}))
+	cfg := Config{
+		ClientConfig:         clientCfg,
+		MetricsBuilderConfig: metadata.NewDefaultMetricsBuilderConfig(),
+		TopicMatch:           ".*",
+	}
+	cfg.MetricsBuilderConfig.Metrics.KafkaTopicLogRetentionPeriod.Enabled = true
+
+	s, err := createTopicsScraperFranz(t.Context(), cfg, receivertest.NewNopSettings(metadata.Type), nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.Shutdown(t.Context())) })
+
+	md, err := s.ScrapeMetrics(t.Context())
+	require.NoError(t, err)
+
+	ms := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	var sawRetention bool
+	for i := 0; i < ms.Len(); i++ {
+		if ms.At(i).Name() == "kafka.topic.log_retention_period" {
+			sawRetention = true
+			require.Equal(t, int64(-1), ms.At(i).Gauge().DataPoints().At(0).IntValue())
+		}
+	}
+	require.True(t, sawRetention, "kafka.topic.log_retention_period not emitted")
+}
+
 func TestTopicScraperFranz_EmptyClusterID(t *testing.T) {
 	// An empty cluster_id in metadata must not yield an empty-string attribute, even when enabled.
 	_, clientCfg := kafkatest.NewCluster(t,
