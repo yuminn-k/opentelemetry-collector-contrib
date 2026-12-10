@@ -66,27 +66,27 @@ func newMetricsReceiver(config *Config, settings receiver.Settings, nextConsumer
 }
 
 func (r *metricsReceiver) Start(ctx context.Context, host component.Host) error {
-	ln, err := r.httpServerSettings.ToListener(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to bind to address %s: %w", r.httpServerSettings.NetAddr.Endpoint, err)
-	}
-
 	router := http.NewServeMux()
 	router.HandleFunc("/write", r.handleWrite)        // InfluxDB 1.x
 	router.HandleFunc("/api/v2/write", r.handleWrite) // InfluxDB 2.x
 	router.HandleFunc("/ping", r.handlePing)
 
-	r.wg.Add(1)
+	var err error
 	r.server, err = r.httpServerSettings.ToServer(ctx, host.GetExtensions(), r.settings, router)
 	if err != nil {
 		return err
 	}
-	go func() {
-		defer r.wg.Done()
+
+	ln, err := r.httpServerSettings.ToListener(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to bind to address %s: %w", r.httpServerSettings.NetAddr.Endpoint, err)
+	}
+
+	r.wg.Go(func() {
 		if errHTTP := r.server.Serve(ln); !errors.Is(errHTTP, http.ErrServerClosed) && errHTTP != nil {
 			componentstatus.ReportStatus(host, componentstatus.NewFatalErrorEvent(errHTTP))
 		}
-	}()
+	})
 
 	return nil
 }
