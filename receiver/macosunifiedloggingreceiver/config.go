@@ -262,6 +262,8 @@ func hasValidEventType(predicate string) bool {
 }
 
 func hasValidLogType(predicate string) bool {
+	// The log command ignores the case of log types
+	predicate = strings.ToLower(predicate)
 	for logType := range validLogTypes {
 		if strings.Contains(predicate, logType) {
 			return true

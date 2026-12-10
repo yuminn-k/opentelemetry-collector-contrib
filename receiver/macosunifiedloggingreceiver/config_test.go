@@ -491,6 +491,11 @@ func TestHasValidLogType(t *testing.T) {
 			expected:  true,
 		},
 		{
+			name:      "log type in the case that log show prints",
+			predicate: "messageType == 'Fault'",
+			expected:  true,
+		},
+		{
 			name:      "contains invalid log type",
 			predicate: "logType == 'invalid'",
 			expected:  false,
