@@ -93,6 +93,28 @@ func TestProjectReader_Read(t *testing.T) {
 	}
 }
 
+func TestProjectReader_Read_PartialError(t *testing.T) {
+	ctx := t.Context()
+	readErr := errors.New("read error")
+	partialDataPoint := &metadata.MetricsDataPoint{}
+	dataPoint := &metadata.MetricsDataPoint{}
+
+	failingReader := &mockCompositeReader{}
+	failingReader.On("Read", ctx).Return([]*metadata.MetricsDataPoint{partialDataPoint}, readErr)
+	workingReader := &mockCompositeReader{}
+	workingReader.On("Read", ctx).Return([]*metadata.MetricsDataPoint{dataPoint}, nil)
+
+	reader := NewProjectReader([]CompositeReader{failingReader, workingReader}, zaptest.NewLogger(t))
+	defer reader.Shutdown()
+
+	result, err := reader.Read(ctx)
+
+	require.ErrorIs(t, err, readErr)
+	require.Len(t, result, 2)
+	assert.Same(t, partialDataPoint, result[0])
+	assert.Same(t, dataPoint, result[1])
+}
+
 func TestProjectReader_Name(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 

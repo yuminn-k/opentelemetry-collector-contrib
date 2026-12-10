@@ -41,9 +41,8 @@ func (projectReader *ProjectReader) Read(ctx context.Context) ([]*metadata.Metri
 
 	for _, databaseReader := range projectReader.databaseReaders {
 		dataPoints, readErr := databaseReader.Read(ctx)
-		if readErr == nil {
-			result = append(result, dataPoints...)
-		} else {
+		result = append(result, dataPoints...)
+		if readErr != nil {
 			err = multierr.Append(err, readErr)
 		}
 	}
