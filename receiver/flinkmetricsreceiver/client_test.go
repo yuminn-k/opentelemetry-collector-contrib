@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -582,4 +584,42 @@ func loadAPIResponseData(t *testing.T, folder, fileName string) []byte {
 	require.NoError(t, err)
 
 	return data
+}
+
+func TestGetMetricsEscapesMetricNames(t *testing.T) {
+	for _, name := range []string{
+		"Map_&_Filter.numRecordsIn",
+		"a+b.numRecordsIn",
+		"top#1.numRecordsIn",
+		"100%.numRecordsIn",
+		"a;b.numRecordsIn",
+		"맵.numRecordsIn",
+		"Calc[2].numRecordsIn",
+	} {
+		t.Run(name, func(t *testing.T) {
+			names := []string{name, "numRecordsIn"}
+
+			// Like Flink, return all names without a filter, and only the requested metrics with one.
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requested := strings.Split(r.URL.Query().Get("get"), ",")
+				response := []map[string]string{}
+				for _, n := range names {
+					if r.URL.RawQuery == "" || slices.Contains(requested, n) {
+						response = append(response, map[string]string{"id": n, "value": "1"})
+					}
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(response))
+			}))
+			defer ts.Close()
+
+			actual, err := createTestClient(t, ts.URL).GetJobmanagerMetrics(t.Context())
+			require.NoError(t, err)
+
+			var actualNames []string
+			for _, metric := range actual.Metrics {
+				actualNames = append(actualNames, metric.ID)
+			}
+			require.Equal(t, names, actualNames)
+		})
+	}
 }

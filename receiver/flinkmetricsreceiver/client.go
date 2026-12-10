@@ -132,7 +132,7 @@ func (c *flinkClient) getMetrics(ctx context.Context, path string) (*models.Metr
 	// Construct a get query parameter using comma-separated list of string values to select specific metrics
 	query := make([]string, len(*metrics))
 	for i, metricName := range *metrics {
-		query[i] = metricName.ID
+		query[i] = escapeMetricName(metricName.ID)
 	}
 	metricsPath := path + "?get=" + strings.Join(query, ",")
 
@@ -150,6 +150,20 @@ func (c *flinkClient) getMetrics(ctx context.Context, path string) (*models.Metr
 	}
 
 	return metrics, nil
+}
+
+// escapeMetricName percent-encodes the bytes of a metric name that Flink would not read back as part of the name.
+// Other bytes are kept, because url.QueryEscape makes the request line longer and Flink limits its length.
+func escapeMetricName(name string) string {
+	var sb strings.Builder
+	for _, c := range []byte(name) {
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("%&+#;", c) >= 0 {
+			fmt.Fprintf(&sb, "%%%02X", c)
+		} else {
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
 }
 
 // GetJobManagerMetrics gets the jobmanager metrics.
