@@ -6,10 +6,15 @@ package trim
 import (
 	"bufio"
 	"bytes"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"golang.org/x/text/encoding/unicode"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/split"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/stanza/split/splittest"
 )
 
@@ -244,6 +249,23 @@ func TestToLength(t *testing.T) {
 		splitFunc := ToLength(tc.baseFunc, tc.maxLength)
 		t.Run(tc.name, splittest.New(splitFunc, tc.input, tc.steps...))
 	}
+}
+
+func TestToLengthTokenNotAtStartOfData(t *testing.T) {
+	// With omit_pattern, the token begins after the start pattern, not at data[0].
+	baseFunc := split.LineStartSplitFunc(regexp.MustCompile("START "), true, false, unicode.UTF8, zap.NewNop())
+	splitFunc := ToLength(baseFunc, 8)
+
+	data := []byte("START 0123456789ABCDEF\nSTART x\n")
+	advance, token, err := splitFunc(data, false)
+	require.NoError(t, err)
+	assert.Equal(t, "01234567", string(token))
+	assert.Equal(t, len("START 01234567"), advance)
+
+	advance, token, err = splitFunc(data[advance:], false)
+	require.NoError(t, err)
+	assert.Equal(t, "89ABCDEF", string(token))
+	assert.Equal(t, len("89ABCDEF"), advance)
 }
 
 func TestToLengthWithTruncate(t *testing.T) {

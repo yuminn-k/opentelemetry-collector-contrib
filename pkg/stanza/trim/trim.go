@@ -78,10 +78,20 @@ func ToLength(splitFunc bufio.SplitFunc, maxLength int) bufio.SplitFunc {
 		}
 		if len(token) > maxLength {
 			// A token was found but it is longer than the max length.
-			return maxLength, token[:maxLength], nil
+			// The token may not start at data[0] (e.g. omit_pattern), so advance from where it starts.
+			return tokenStart(data, token) + maxLength, token[:maxLength], nil
 		}
 		return advance, token, err
 	}
+}
+
+// tokenStart returns the offset of token within data, or 0 if token is not a subslice of data.
+func tokenStart(data, token []byte) int {
+	start := cap(data) - cap(token)
+	if start < 0 || start+len(token) > len(data) {
+		return 0
+	}
+	return start
 }
 
 // ToLengthWithTruncate wraps a bufio.SplitFunc to truncate tokens that exceed maxLength.
