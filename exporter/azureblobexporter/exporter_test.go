@@ -558,6 +558,57 @@ func TestGenerateBlobNameWithMultipleTimeParserRanges(t *testing.T) {
 	assert.NotContains(t, blobName, "2006")
 }
 
+func TestParseTimeInBlobNameRanges(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.May, 9, 15, 4, 5, 0, time.UTC)
+	tests := []struct {
+		name   string
+		layout string
+		ranges []string
+		want   string
+	}{
+		{
+			name:   "formatted text shorter than layout",
+			layout: "January/logs/2006",
+			ranges: []string{"0-7", "13-17"},
+			want:   "May/logs/2026",
+		},
+		{
+			name:   "formatted text longer than layout",
+			layout: "Monday/logs/2006",
+			ranges: []string{"0-6", "12-16"},
+			want:   "Saturday/logs/2026",
+		},
+		{
+			name:   "ranges out of order",
+			layout: "Monday/logs/2006",
+			ranges: []string{"12-16", "0-6"},
+			want:   "Saturday/logs/2026",
+		},
+		{
+			name:   "overlapping ranges",
+			layout: "January/logs",
+			ranges: []string{"0-8", "4-12"},
+			want:   "May/logs",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ae, err := newAzureBlobExporter(&Config{
+				BlobNameFormat: BlobNameFormat{
+					TimeParserEnabled: true,
+					TimeParserRanges:  tt.ranges,
+				},
+			}, zaptest.NewLogger(t), pipeline.SignalMetrics)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ae.parseTimeInBlobName(now, tt.layout))
+		})
+	}
+}
+
 func TestGenerateBlobNameWithInvalidTimeParserRange(t *testing.T) {
 	t.Parallel()
 

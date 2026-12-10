@@ -5,12 +5,14 @@ package azureblobexporter // import "github.com/open-telemetry/opentelemetry-col
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -412,29 +414,33 @@ func (e *azureBlobExporter) parseTimeInBlobName(now time.Time, format string) st
 		return now.Format(format)
 	}
 
-	// Parse only specified ranges
-	result := []byte(format)
+	// Parse only specified ranges. The formatted text can differ in length from
+	// the layout, so build the result from the original string in position order.
+	type span struct{ start, end int }
+	var spans []span
 	for _, r := range ranges {
 		start, end, err := parseRange(r)
 		if err != nil {
 			e.logger.Warn("Invalid time_parser_range, skipping", zap.String("range", r), zap.Error(err))
 			continue
 		}
-		if start >= len(format) {
+		spans = append(spans, span{start, min(end, len(format))})
+	}
+	slices.SortStableFunc(spans, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+
+	var result strings.Builder
+	pos := 0
+	for _, s := range spans {
+		start := max(s.start, pos)
+		if start >= s.end {
 			continue
 		}
-		if end > len(format) {
-			end = len(format)
-		}
-		parsed := now.Format(format[start:end])
-		// Replace the range in result
-		newResult := make([]byte, 0, len(result)-end+start+len(parsed))
-		newResult = append(newResult, result[:start]...)
-		newResult = append(newResult, parsed...)
-		newResult = append(newResult, result[end:]...)
-		result = newResult
+		result.WriteString(format[pos:start])
+		result.WriteString(now.Format(format[start:s.end]))
+		pos = s.end
 	}
-	return string(result)
+	result.WriteString(format[pos:])
+	return result.String()
 }
 
 func parseRange(r string) (int, int, error) {
