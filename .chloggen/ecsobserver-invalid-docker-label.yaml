@@ -1,0 +1,6 @@
+change_type: bug_fix
+component: extension/ecs_observer
+note: Keep the valid targets when a container has an invalid `port_label` value, instead of discovering no targets.
+issues: []
+subtext:
+change_logs: []

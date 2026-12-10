@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"go.uber.org/multierr"
 	"go.uber.org/zap"
 )
 
@@ -97,9 +98,8 @@ func (s *serviceDiscovery) discover(ctx context.Context) ([]prometheusECSTarget,
 	if err != nil {
 		return nil, err
 	}
-	filtered, err := s.filter.filter(tasks)
-	if err != nil {
-		return nil, err
-	}
-	return s.exporter.exportTasks(filtered)
+	// filter returns the valid matches even when some tasks have errors.
+	filtered, filterErr := s.filter.filter(tasks)
+	targets, exportErr := s.exporter.exportTasks(filtered)
+	return targets, multierr.Append(filterErr, exportErr)
 }

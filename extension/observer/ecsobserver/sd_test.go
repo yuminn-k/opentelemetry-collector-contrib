@@ -206,6 +206,43 @@ func TestNewDiscovery(t *testing.T) {
 	})
 }
 
+// A container with an invalid port label must not prevent discovery of the other containers.
+func TestDiscoverInvalidDockerLabel(t *testing.T) {
+	c := ecsmock.NewClusterWithName("c")
+	ports := []string{"2112", "not-a-port"}
+	c.SetTaskDefinitions(ecsmock.GenTaskDefinitions("d", 2, 1, func(i int, def *ecstypes.TaskDefinition) {
+		def.NetworkMode = ecstypes.NetworkModeAwsvpc
+		def.ContainerDefinitions = []ecstypes.ContainerDefinition{
+			{
+				Name:         aws.String("c1"),
+				DockerLabels: map[string]string{"PROMETHEUS_PORT": ports[i]},
+				PortMappings: []ecstypes.PortMapping{{ContainerPort: aws.Int32(2112), HostPort: aws.Int32(2112)}},
+			},
+		}
+	}))
+	c.SetTasks(ecsmock.GenTasks("t", 2, func(i int, task *ecstypes.Task) {
+		task.TaskDefinitionArn = aws.String(fmt.Sprintf("d%d:1", i))
+		task.LaunchType = ecstypes.LaunchTypeFargate
+		task.Attachments = []ecstypes.Attachment{
+			{
+				Type:    aws.String("ElasticNetworkInterface"),
+				Details: []ecstypes.KeyValuePair{{Name: aws.String("privateIPv4Address"), Value: aws.String("172.168.1.1")}},
+			},
+		}
+	}))
+	cfg := Config{ClusterName: "c", DockerLabels: []DockerLabelConfig{{PortLabel: "PROMETHEUS_PORT"}}}
+	fetcher := newTestTaskFetcher(t, c, c, func(options *taskFetcherOptions) {
+		options.Cluster = cfg.ClusterName
+	})
+	sd, err := newDiscovery(cfg, serviceDiscoveryOptions{Logger: zap.NewNop(), Fetcher: fetcher})
+	require.NoError(t, err)
+
+	targets, err := sd.discover(t.Context())
+	require.ErrorContains(t, err, "invalid port_label value")
+	require.Len(t, targets, 1)
+	assert.Equal(t, "172.168.1.1:2112", targets[0].Address)
+}
+
 // Util Start
 
 func newTestTaskFilter(t *testing.T, cfg Config) *taskFilter {
