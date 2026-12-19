@@ -20,7 +20,7 @@ func RecordMetrics(mb *metadata.MetricsBuilder, rq *corev1.ResourceQuota, ts pco
 
 	for k, v := range rq.Status.Hard {
 		val := v.Value()
-		if strings.HasSuffix(string(k), ".cpu") {
+		if k == corev1.ResourceCPU || strings.HasSuffix(string(k), ".cpu") {
 			val = v.MilliValue()
 		}
 		eb.RecordK8sResourceQuotaHardLimitDataPoint(ts, val, string(k))
@@ -28,7 +28,7 @@ func RecordMetrics(mb *metadata.MetricsBuilder, rq *corev1.ResourceQuota, ts pco
 
 	for k, v := range rq.Status.Used {
 		val := v.Value()
-		if strings.HasSuffix(string(k), ".cpu") {
+		if k == corev1.ResourceCPU || strings.HasSuffix(string(k), ".cpu") {
 			val = v.MilliValue()
 		}
 		eb.RecordK8sResourceQuotaUsedDataPoint(ts, val, string(k))
